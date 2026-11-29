@@ -1575,7 +1575,11 @@ json McpServer::BuildToolList()
         {
             {"type", "object"},
             {"properties", {
-                {"drive", floppy_drive}
+                {"drive", floppy_drive},
+                {"discard_changes", {
+                    {"type", "boolean"},
+                    {"description", "true ejects even when the changes can't be saved."}
+                }}
             }},
             {"required", json::array({"drive"})}
         }));
@@ -3327,7 +3331,7 @@ json McpServer::ExecuteCommand(const std::string& toolName, const json& argument
     }
     else if (normalizedTool == "eject_floppy")
     {
-        return m_debugAdapter.EjectFloppy(arguments.value("drive", -1));
+        return m_debugAdapter.EjectFloppy(arguments.value("drive", -1), arguments.value("discard_changes", false));
     }
     else if (normalizedTool == "swap_floppies")
     {

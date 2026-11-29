@@ -68,6 +68,7 @@ static int second_count = 0;
 
 static bool request(int drive, Floppy_Action action, const char* path, int index);
 static bool perform(bool discard_changes);
+static void clear_pending(void);
 static void draw_dirty_popup(void);
 static void draw_discard_popup(void);
 static void draw_blank_popup(void);
@@ -168,7 +169,7 @@ static void drive_menu(int drive)
 
     bool write_protected = info.inserted ? info.write_protected : config_emulator.floppy_write_protected[drive];
 
-    if (ImGui::MenuItem("Write Protected", NULL, &write_protected, !info.state_owned))
+    if (ImGui::MenuItem("Write Protected", NULL, &write_protected))
     {
         if (!info.inserted)
             config_emulator.floppy_write_protected[drive] = write_protected;
@@ -481,10 +482,15 @@ static bool perform(bool discard_changes)
         }
     }
 
+    clear_pending();
+    return done;
+}
+
+static void clear_pending(void)
+{
     pending_action = Floppy_Action_None;
     pending_open = false;
     pending_symbols = false;
-    return done;
 }
 
 static void draw_dirty_popup(void)
@@ -494,10 +500,22 @@ static void draw_dirty_popup(void)
     if (!ImGui::BeginPopupModal("Unsaved Floppy Changes", NULL, ImGuiWindowFlags_AlwaysAutoResize))
         return;
 
+    Emu_FloppyInfo info;
+    emu_floppy_get_info(pending_drive, &info);
+
     ImGui::Text("The disk in floppy drive %d has unsaved changes.\n\n", pending_drive + 1);
     ImGui::Separator();
 
-    if (ImGui::Button("Save and Continue", ImVec2(150, 0)))
+    if (info.state_owned)
+    {
+        if (ImGui::Button("Save As...", ImVec2(150, 0)))
+        {
+            gui_close_popup();
+            clear_pending();
+            gui_file_dialog_save_floppy(pending_drive);
+        }
+    }
+    else if (ImGui::Button("Save and Continue", ImVec2(150, 0)))
     {
         gui_close_popup();
         perform(false);
@@ -516,9 +534,7 @@ static void draw_dirty_popup(void)
     if (ImGui::Button("Cancel", ImVec2(100, 0)))
     {
         gui_close_popup();
-        pending_action = Floppy_Action_None;
-        pending_open = false;
-        pending_symbols = false;
+        clear_pending();
     }
 
     ImGui::EndPopup();

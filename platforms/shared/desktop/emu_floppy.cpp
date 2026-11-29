@@ -70,6 +70,7 @@ static bool insert_entries(int drive, const std::vector<Floppy_Entry>& entries, 
 static std::string make_working_path(const char* source_path, u32 base_crc, int copy);
 static bool is_raw_name(const char* path);
 static bool can_write_image(const char* path, const std::vector<u8>& file);
+static bool drive_write_protected(int drive);
 static bool write_disk(FloppyDisk* disk, const char* path, bool report_errors = true);
 static bool write_working_copy(int drive, bool report_errors = true);
 static bool mount(int drive, int index, bool discard_changes);
@@ -319,7 +320,6 @@ bool emu_floppy_discard(int drive)
     return mount(drive, hosts[drive].entry, true);
 }
 
-// A disk restored from a save state has no file to save into, so it stays protected until saved as one
 bool emu_floppy_set_write_protected(int drive, bool write_protected)
 {
     if (!valid_drive(drive))
@@ -327,7 +327,7 @@ bool emu_floppy_set_write_protected(int drive, bool write_protected)
 
     FloppyDisk* disk = emu_get_core()->GetFloppy(drive);
 
-    if (!disk->IsInserted() || (hosts[drive].state_owned && !write_protected))
+    if (!disk->IsInserted())
         return false;
 
     disk->SetWriteProtected(write_protected);
@@ -443,7 +443,8 @@ const char* emu_floppy_get_content_path(void)
     return "";
 }
 
-// A state brings back its own disks, a disk the host does not know becomes a protected saved-state image
+// A state brings back its own disks, a disk the host does not know becomes a saved-state image
+// It is protected as a disk inserted now would be, and its changes stay unsaved until Save As
 void emu_floppy_reconcile(void)
 {
     for (int i = 0; i < config_floppy_drives; i++)
@@ -459,10 +460,13 @@ void emu_floppy_reconcile(void)
         if (!hosts[i].source_path.empty() && hosts[i].base_crc == disk->GetBaseCRC())
             continue;
 
+        const u8* image = disk->GetImage();
+        bool tab = IsValidPointer(image) && ((image[0x1A] & 0x10) != 0);
+
         clear_host(i);
         hosts[i].state_owned = true;
         hosts[i].base_crc = disk->GetBaseCRC();
-        disk->SetWriteProtected(true);
+        disk->SetWriteProtected(tab || drive_write_protected(i));
         disk->ClearDirty();
     }
 }
@@ -672,6 +676,11 @@ static bool can_write_image(const char* path, const std::vector<u8>& file)
     return writable;
 }
 
+static bool drive_write_protected(int drive)
+{
+    return (config_emulator.floppy_changes == config_FloppyChanges_Off) || config_emulator.floppy_write_protected[drive];
+}
+
 // Raw names get a raw image when every track has the standard layout, anything else is written as D77
 // The file is replaced only once it is fully written
 static bool write_disk(FloppyDisk* disk, const char* path, bool report_errors)
@@ -785,9 +794,8 @@ static bool mount(int drive, int index, bool discard_changes)
         size = (u32)copy.size();
     }
 
-    bool write_protected = (changes == config_FloppyChanges_Off) || config_emulator.floppy_write_protected[drive];
-
-    if (!emu_get_core()->InsertFloppy(drive, data, size, write_protected, base_crc, data_crc, source, source_size))
+    if (!emu_get_core()->InsertFloppy(drive, data, size, drive_write_protected(drive), base_crc, data_crc, source,
+        source_size))
     {
         Error("Unable to insert floppy image: %s", entry.path.c_str());
         return false;

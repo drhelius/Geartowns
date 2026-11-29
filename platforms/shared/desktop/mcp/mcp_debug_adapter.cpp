@@ -4016,7 +4016,7 @@ json DebugAdapter::CreateBlankFloppy(int drive, const std::string& file_path, co
         {"write_protected", m_core->GetFDC()->GetDisk(drive)->IsWriteProtected()}};
 }
 
-json DebugAdapter::EjectFloppy(int drive)
+json DebugAdapter::EjectFloppy(int drive, bool discard_changes)
 {
     if (!has_floppy_drive(m_core, drive))
         return {{"error", no_floppy_drive_text(drive)}};
@@ -4024,7 +4024,7 @@ json DebugAdapter::EjectFloppy(int drive)
     if (!m_core->GetFDC()->GetDisk(drive)->IsInserted())
         return {{"error", "No disk in drive " + std::to_string(drive)}};
 
-    if (!emu_floppy_eject(drive, false))
+    if (!emu_floppy_eject(drive, discard_changes))
         return {{"error", "Failed to keep the disk changes; the disk stays inserted"}};
 
     return {{"success", true}, {"drive", drive}};
@@ -4256,7 +4256,7 @@ json DebugAdapter::SetFloppyWriteProtect(int drive, bool write_protected)
         return {{"error", error}};
 
     if (!emu_floppy_set_write_protected(drive, write_protected))
-        return {{"error", "This disk comes from a save state and stays write protected"}};
+        return {{"error", "Unable to change the write protection of this disk"}};
 
     return {{"success", true}, {"drive", drive}, {"write_protected", disk->IsWriteProtected()}};
 }

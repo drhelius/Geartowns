@@ -287,7 +287,7 @@ public:
     json ReadFloppySector(int drive, int cylinder, int head, int sector);
     json InsertFloppy(int drive, const std::string& file_path, const json& write_protected);
     json CreateBlankFloppy(int drive, const std::string& file_path, const std::string& type, bool formatted);
-    json EjectFloppy(int drive);
+    json EjectFloppy(int drive, bool discard_changes);
     json SwapFloppies();
     json ListHardDisks();
     json AttachHardDisk(int id, const std::string& file_path, const json& write_protected, const json& create_size_mb,

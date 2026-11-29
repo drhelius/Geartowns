@@ -163,7 +163,7 @@ private:
     FDC* m_fdc;
     MB8877_State m_state;
     TraceLogger* m_trace_logger;
-    u8 m_track_run[k_floppy_max_sectors * k_floppy_sector_header_size + MB8877_TRACK_BUFFER_SIZE];
+    u8 m_track_run[k_floppy_max_sectors * k_floppy_sector_header_size + MB8877_TRACK_BUFFER_SIZE + (128 << 3)];
 };
 
 static const u8 k_mb8877_busy = 0x01;

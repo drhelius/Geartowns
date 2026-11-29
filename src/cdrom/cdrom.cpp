@@ -1789,6 +1789,9 @@ void CdRom::SanitizeState()
     if (m_state.transfer > CDROM_TRANSFER_CPU)
         m_state.transfer = CDROM_TRANSFER_NONE;
 
+    if (m_state.transfer != CDROM_TRANSFER_NONE)
+        m_state.sector_position = (u16)MIN((u32)m_state.sector_position, (u32)CDROM_SECTOR_SIZE - 1);
+
     if ((m_state.buffer_capacity == 0) || (m_state.buffer_capacity > (k_cdrom_buffer_size / 2048)) ||
         (m_state.prefetch_lba < m_state.buffer_lba) ||
         ((m_state.prefetch_lba - m_state.buffer_lba) > m_state.buffer_capacity))

@@ -632,6 +632,9 @@ void ScsiController::SanitizeState()
         (m_state.after_message >= SCSI_PHASE_COUNT))
         m_state.event = SCSI_EVENT_NONE;
 
+    if (m_state.phase == SCSI_PHASE_DATA_OUT)
+        m_disks[m_state.target].ClampWritePosition();
+
     m_state.command_count = (u8)MIN((int)m_state.command_count, SCSI_COMMAND_SIZE);
     m_state.lun &= 0x07;
     m_scheduler->Schedule(SCHEDULER_EVENT_SCSI, m_state.event != SCSI_EVENT_NONE ? m_state.event_clocks : GT_NO_EVENT);

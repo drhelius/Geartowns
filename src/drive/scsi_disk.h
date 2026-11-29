@@ -70,6 +70,7 @@ public:
     bool ReadByte(u8& value);
     bool WriteByte(u8 value);
     bool IsDataDone() const;
+    void ClampWritePosition();
     u8 GetStatus() const;
     ScsiDisk_State* GetState();
     void SaveState(std::ostream& stream);

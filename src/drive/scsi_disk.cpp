@@ -463,6 +463,11 @@ void ScsiDisk::Serialize(StateSerializer& serializer, int version)
     G_SERIALIZE(serializer, m_state.sense_information);
 }
 
+void ScsiDisk::ClampWritePosition()
+{
+    m_state.buffer_position = (u16)MIN((u32)m_state.buffer_position, (u32)SCSI_DISK_BUFFER_SIZE - 1);
+}
+
 void ScsiDisk::SanitizeState()
 {
     m_state.buffer_size = (u16)MIN((u32)m_state.buffer_size, (u32)SCSI_DISK_BUFFER_SIZE);

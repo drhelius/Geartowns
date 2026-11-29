@@ -1337,7 +1337,10 @@ void MB8877::SanitizeState()
         m_state.byte_index = MIN(m_state.byte_index, m_state.track_size > 0 ? m_state.track_size - 1 : 0);
 
     if (m_state.phase == MB8877_PHASE_WRITE_TRACK)
+    {
         m_state.track_size = MIN(m_state.track_size, (u32)MB8877_TRACK_BUFFER_SIZE - 1);
+        m_state.track_size = MIN(m_state.track_size, m_state.byte_index);
+    }
 
     m_fdc->SetINTRQ(m_state.intrq);
 }

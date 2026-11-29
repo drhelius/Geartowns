@@ -2218,6 +2218,8 @@ bool GeartownsCore::ReadSaveStateHeader(std::istream& stream, size_t size, GT_Sa
 
     stream.seekg(size - sizeof(GT_SaveState_Header), std::ios::beg);
     stream.read(reinterpret_cast<char*>(header), sizeof(GT_SaveState_Header));
+    header->rom_name[sizeof(header->rom_name) - 1] = 0;
+    header->emu_build[sizeof(header->emu_build) - 1] = 0;
     return !stream.fail() && (header->magic == GT_SAVESTATE_MAGIC);
 }
 

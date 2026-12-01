@@ -213,6 +213,7 @@ SOURCES_CXX := \
     $(SRC_DIR)/input/key_map.cpp \
     $(SRC_DIR)/media/chd_file_adapter.cpp \
     $(SRC_DIR)/media/firmware.cpp \
+    $(SRC_DIR)/media/flac_decoder.cpp \
     $(SRC_DIR)/media/media.cpp \
     $(SRC_DIR)/media/media_file.cpp \
     $(SRC_DIR)/media/media_file_native.cpp \

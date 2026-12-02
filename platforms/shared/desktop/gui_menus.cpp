@@ -2993,6 +2993,7 @@ static void menu_debug(void)
         ImGui::MenuItem("Show Memory Workspace", "", &config_debug.show_memory, config_debug.debug);
         ImGui::MenuItem("Show Trace Logger", "", &config_debug.show_trace_logger, config_debug.debug);
         ImGui::MenuItem("Show Profiler", "", &config_debug.show_profiler, config_debug.debug);
+        ImGui::MenuItem("Show Rewind", "", &config_debug.show_rewind, config_debug.debug);
 
         ImGui::Separator();
 
@@ -3082,9 +3083,6 @@ static void menu_debug(void)
             ImGui::MenuItem("Show Game Ports", "", &config_debug.show_game_ports);
             ImGui::EndMenu();
         }
-
-        ImGui::Separator();
-        ImGui::MenuItem("Show Rewind", "", &config_debug.show_rewind, config_debug.debug);
 
         ImGui::Separator();
 

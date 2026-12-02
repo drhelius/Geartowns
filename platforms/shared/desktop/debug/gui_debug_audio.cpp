@@ -479,7 +479,8 @@ void gui_debug_window_cdrom_audio(void)
 
     float character = ImGui::CalcTextSize("0").x;
     ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX;
-    s32 track = media->IsReady() && active ? media->FindTrackFromLBA(state->current_lba, true) : -1;
+    s32 track = !emu_is_media_loading() && media->IsReady() && active ?
+        media->FindTrackFromLBA(state->current_lba, true) : -1;
 
     ImGui::TextColored(cyan, "PLAYBACK"); ImGui::Separator();
 
@@ -516,7 +517,7 @@ void gui_debug_window_cdrom_audio(void)
 
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, character * 9);
         ImGui::TableSetupColumn("LBA", ImGuiTableColumnFlags_WidthFixed, character * 7);
-        ImGui::TableSetupColumn("MSF", ImGuiTableColumnFlags_WidthFixed, character * 8);
+        ImGui::TableSetupColumn("MSF", ImGuiTableColumnFlags_WidthFixed, character * 9);
         ImGui::TableHeadersRow();
 
         for (int i = 0; i < 3; i++)
@@ -530,7 +531,17 @@ void gui_debug_window_cdrom_audio(void)
 
         ImGui::TableNextRow();
         gui_debug_grid_label("TRACK POS");
-        draw_position(state->current_lba - MIN(state->current_lba, track_start), 0, track >= 0);
+
+        if ((track >= 0) && (state->current_lba < track_start))
+        {
+            GT_CdRomMSF pregap;
+            LbaToMsf(track_start - state->current_lba, &pregap);
+            ImGui::TextColored(yellow, "-%u", track_start - state->current_lba);
+            ImGui::TableNextColumn();
+            ImGui::TextColored(yellow, "-%02u:%02u:%02u", pregap.minutes, pregap.seconds, pregap.frames);
+        }
+        else
+            draw_position(state->current_lba - MIN(state->current_lba, track_start), 0, track >= 0);
 
         ImGui::EndTable();
     }

@@ -274,7 +274,6 @@ enum config_HotkeyIndex
     config_HotkeyIndex_Fullscreen,
     config_HotkeyIndex_ShowMainMenu,
     config_HotkeyIndex_OpenROM,
-    config_HotkeyIndex_ReloadROM,
     config_HotkeyIndex_Quit,
     config_HotkeyIndex_PowerOn,
     config_HotkeyIndex_PowerOff,

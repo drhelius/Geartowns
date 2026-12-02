@@ -118,14 +118,6 @@ void gui_action_reset(void)
         emu_pause();
 }
 
-void gui_action_reload_rom(void)
-{
-    if (!config_debug.debug || emu_is_empty())
-        return;
-
-    gui_reload_cdrom();
-}
-
 void gui_action_eject_media(void)
 {
     Media* media = emu_get_core()->GetMedia();

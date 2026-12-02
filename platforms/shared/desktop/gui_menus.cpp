@@ -2905,15 +2905,6 @@ static void menu_debug(void)
 
         ImGui::Separator();
 
-        bool can_reload = config_debug.debug && !emu_is_empty() && emu_get_core()->GetMedia()->IsReady();
-
-        if (ImGui::MenuItem("Reload CD-ROM and Reset", config_hotkeys[config_HotkeyIndex_ReloadROM].str, false, can_reload))
-        {
-            gui_action_reload_rom();
-        }
-
-        ImGui::Separator();
-
         if (ImGui::BeginMenu("MCP Server", config_debug.debug))
         {
             bool mcp_running = emu_mcp_is_running();

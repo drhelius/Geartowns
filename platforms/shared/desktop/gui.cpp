@@ -64,7 +64,6 @@ static std::string pending_floppies[config_floppy_drives];
 static char loading_rom_path[4096] = "";
 static char loading_symbol_path[4096] = "";
 static bool loading_physical_cdrom = false;
-static bool loading_reset = false;
 static bool loading_auto = false;
 static bool loading_keep_debug = false;
 static bool output_focus_requested = false;
@@ -301,9 +300,6 @@ void gui_hotkey(config_HotkeyIndex hotkey, bool pressed)
     case config_HotkeyIndex_OpenROM:
         if (!loading_rom_active && !emu_get_core()->GetMedia()->IsPhysicalCdRom())
             gui_shortcut_open_rom = true;
-        break;
-    case config_HotkeyIndex_ReloadROM:
-        gui_action_reload_rom();
         break;
     case config_HotkeyIndex_Quit:
         application_trigger_quit();
@@ -587,7 +583,6 @@ bool gui_load_playlist_disc(int index)
 static void start_loading_rom(const char* path, const char* symbol_path)
 {
     loading_physical_cdrom = false;
-    loading_reset = false;
     loading_auto = true;
     loading_keep_debug = false;
     gui_debug_auto_save_settings();
@@ -617,7 +612,6 @@ void gui_load_physical_cdrom(const char* device_id)
     Log("Starting physical CD-ROM load from %s", device_id);
     emu_cdrom_playlist_clear();
     loading_physical_cdrom = true;
-    loading_reset = false;
     loading_auto = true;
     loading_keep_debug = false;
     gui_debug_auto_save_settings();
@@ -631,28 +625,6 @@ void gui_load_physical_cdrom(const char* device_id)
 #else
     UNUSED(device_id);
 #endif
-}
-
-void gui_reload_cdrom(void)
-{
-    Media* media = emu_get_core()->GetMedia();
-
-    if (loading_rom_active || !media->IsReady())
-        return;
-
-#if defined(GT_ENABLE_PHYSICAL_CDROM)
-    if (media->IsPhysicalCdRom())
-        gui_load_physical_cdrom(media->GetPhysicalCdRomDeviceId());
-    else
-#endif
-    {
-        char path[GT_MAX_PATH];
-        strncpy_fit(path, media->GetFilePath(), sizeof(path));
-        gui_load_rom(path);
-    }
-
-    loading_reset = loading_rom_active;
-    loading_keep_debug = loading_rom_active;
 }
 
 void gui_load_media_symbols(const char* media_path, const char* symbol_path)
@@ -1232,7 +1204,7 @@ static bool finish_loading_rom(void)
 
     bool machine_changed = loading_auto && emu_latch_auto_media();
 
-    if (loading_reset || machine_changed)
+    if (machine_changed)
     {
         emu_reset();
 
@@ -1242,8 +1214,7 @@ static bool finish_loading_rom(void)
 
     if (emu_get_core()->GetMedia()->IsReady())
     {
-        gui_notify(gui_NotificationSuccess, ICON_MD_ALBUM, loading_reset ? "CD-ROM reloaded" : "CD-ROM loaded",
-            emu_get_core()->GetMedia()->GetFileName());
+        gui_notify(gui_NotificationSuccess, ICON_MD_ALBUM, "CD-ROM loaded", emu_get_core()->GetMedia()->GetFileName());
     }
 
     return true;

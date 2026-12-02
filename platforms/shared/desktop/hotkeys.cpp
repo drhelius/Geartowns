@@ -40,7 +40,6 @@ const hotkey_Definition hotkey_definitions[] =
     { "Fullscreen", "Fullscreen", flags_focus, SDL_SCANCODE_RETURN, SDL_KMOD_ALT },
     { "ShowMainMenu", "Show Main Menu", HOTKEY_FLAG_GAMEPAD, SDL_SCANCODE_M, mod_primary | mod_shift },
     { "OpenROM", "Insert CD-ROM Image", 0, SDL_SCANCODE_O, mod_primary | mod_shift },
-    { "ReloadROM", "Reload CD-ROM and Reset", 0, SDL_SCANCODE_D, mod_primary | mod_shift },
 #if defined(__APPLE__)
     { "Quit", "Quit", 0, SDL_SCANCODE_Q, mod_primary },
 #else

@@ -255,16 +255,18 @@ void gui_debug_window_cdrom_toc(void)
 
     if (ImGui::BeginTable("##cdrom_toc", 9, flags))
     {
+        static const char* const k_names[9] =
+        {
+            "#", "TYPE", "START MSF", "END MSF", "LENGTH", "START LBA", "END LBA", "SECTORS", "PREGAP"
+        };
+        static const int k_widths[9] = { 2, 10, 9, 8, 8, 9, 7, 7, 6 };
+        float character = ImGui::CalcTextSize("0").x;
+
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("#");
-        ImGui::TableSetupColumn("TYPE");
-        ImGui::TableSetupColumn("START MSF");
-        ImGui::TableSetupColumn("END MSF");
-        ImGui::TableSetupColumn("LENGTH");
-        ImGui::TableSetupColumn("START LBA");
-        ImGui::TableSetupColumn("END LBA");
-        ImGui::TableSetupColumn("SECTORS");
-        ImGui::TableSetupColumn("PREGAP");
+
+        for (int i = 0; i < 9; i++)
+            ImGui::TableSetupColumn(k_names[i], ImGuiTableColumnFlags_WidthFixed, character * k_widths[i]);
+
         ImGui::TableHeadersRow();
 
         for (size_t i = 0; i < track_count; i++)

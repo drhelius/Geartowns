@@ -214,7 +214,7 @@ void gui_debug_window_cdrom_toc(void)
 
     GeartownsCore* core = emu_get_core();
     CdRomMedia* media = core->GetCDROMMedia();
-    bool ready = media->IsReady();
+    bool ready = !emu_is_media_loading() && media->IsReady();
     const std::vector<CdRomImage::Track>& tracks = media->GetTracks();
     size_t track_count = ready ? tracks.size() : 0;
     s32 current_track = ready ? media->FindTrackFromLBA(gui_debug_cdrom_head(), true) : -1;
@@ -250,8 +250,8 @@ void gui_debug_window_cdrom_toc(void)
     ImGui::TextColored(white, "%u", sectors);
     ImGui::Separator();
 
-    ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuter |
-        ImGuiTableFlags_BordersV | ImGuiTableFlags_SizingFixedFit;
+    ImGuiTableFlags flags = ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
+        ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersV | ImGuiTableFlags_SizingFixedFit;
 
     if (ImGui::BeginTable("##cdrom_toc", 9, flags))
     {

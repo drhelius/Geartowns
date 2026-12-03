@@ -963,6 +963,7 @@ I386_Disassembler_Record* I386::Disassemble(const I386_Segment& code_segment, u3
         if (IsValidPointer(current))
         {
             // Preserve symbols, but stop exposing the old instruction as valid
+            ReleaseLabelReference(*current);
             current->name[0] = 0;
             current->size = 0;
         }
@@ -984,6 +985,8 @@ I386_Disassembler_Record* I386::Disassemble(const I386_Segment& code_segment, u3
 
         if (overlaps)
         {
+            ReleaseLabelReference(existing->second);
+
             if (existing->second.auto_symbol[0] != 0)
             {
                 existing->second.name[0] = 0;
@@ -1003,20 +1006,73 @@ I386_Disassembler_Record* I386::Disassemble(const I386_Segment& code_segment, u3
     I386_Disassembler_Record& record = m_disassembler_records[linear];
 
     SetDisassemblerRecord(linear, &record);
+    ReleaseLabelReference(record);
     memcpy(decoded.auto_symbol, record.auto_symbol, sizeof(decoded.auto_symbol));
+    decoded.jump_references = record.jump_references;
+    decoded.call_references = record.call_references;
+    decoded.label_executed = record.label_executed;
     record = decoded;
 
     if (record.linear == 0xFFFFFFF0U && record.auto_symbol[0] == 0)
-        snprintf(record.auto_symbol, sizeof(record.auto_symbol), "RESET");
-
-    if (record.jump && record.jump_target_known)
     {
-        I386_Disassembler_Record& target = GetOrCreateDisassemblerRecord(record.jump_linear, record.jump_cs, record.jump_eip);
-
-        set_auto_symbol(target, record.subroutine);
+        snprintf(record.auto_symbol, sizeof(record.auto_symbol), "RESET");
+        record.label_executed = true;
     }
 
+    if (record.jump && record.jump_target_known)
+        AddLabelReference(record);
+
     return &record;
+}
+
+void I386::AddLabelReference(I386_Disassembler_Record& source)
+{
+    I386_Disassembler_Record& target = GetOrCreateDisassemblerRecord(source.jump_linear, source.jump_cs, source.jump_eip);
+
+    if (source.subroutine)
+        target.call_references++;
+    else
+        target.jump_references++;
+
+    source.references_target = true;
+    set_auto_symbol(target, source.subroutine);
+}
+
+void I386::ReleaseLabelReference(I386_Disassembler_Record& source)
+{
+    if (!source.references_target)
+        return;
+
+    source.references_target = false;
+
+    std::map<u32, I386_Disassembler_Record>::iterator target = m_disassembler_records.find(source.jump_linear);
+
+    if (target == m_disassembler_records.end())
+        return;
+
+    I386_Disassembler_Record& label = target->second;
+    u32& references = source.subroutine ? label.call_references : label.jump_references;
+
+    if (references > 0)
+        references--;
+
+    if (label.label_executed)
+        return;
+
+    m_disassembler_generation++;
+
+    if (label.call_references == 0 && label.jump_references == 0)
+    {
+        label.auto_symbol[0] = 0;
+
+        if (label.size == 0 && label.name[0] == 0)
+        {
+            SetDisassemblerRecord(target->first, NULL);
+            m_disassembler_records.erase(target);
+        }
+    }
+    else if (label.call_references == 0 && strncmp(label.auto_symbol, "SUB_", 4) == 0)
+        snprintf(label.auto_symbol, sizeof(label.auto_symbol), "LOC_%08X", label.linear);
 }
 
 // Decodes into a caller record without touching the record map, symbols or the cache
@@ -2370,6 +2426,8 @@ void I386::PushCallStack(u16 src_cs, u32 src_base, bool src_code32, u32 src, u32
         snprintf(target->auto_symbol, sizeof(target->auto_symbol), "INT_%02X", vector);
         m_disassembler_generation++;
     }
+
+    target->label_executed = true;
 }
 
 void I386::PopCallStack()

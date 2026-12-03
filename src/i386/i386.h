@@ -359,8 +359,12 @@ struct I386_Disassembler_Record
     u16 jump_cs;
     u32 jump_eip;
     u32 jump_linear;
+    bool references_target;
 
     char auto_symbol[64];
+    u32 jump_references;
+    u32 call_references;
+    bool label_executed;
 };
 
 INLINE bool I386IsPrefixByte(u8 value)
@@ -1380,6 +1384,8 @@ private:
     void FormatDisassemblerText(const I386_Decode_State& state, I386_Disassembler_Record& record, u32 cs_base);
     bool UpdateDisassemblerRecordBytes(I386_Disassembler_Record& record, const u8* bytes);
     I386_Disassembler_Record& GetOrCreateDisassemblerRecord(u32 linear, u16 cs, u32 eip);
+    void AddLabelReference(I386_Disassembler_Record& source);
+    void ReleaseLabelReference(I386_Disassembler_Record& source);
     void DisassembleAhead(const I386_Segment& code_segment, u32 start_eip, int count, int depth, int& branch_budget);
 
     template<int operation, int form, int width> bool OPCodes_ALU();

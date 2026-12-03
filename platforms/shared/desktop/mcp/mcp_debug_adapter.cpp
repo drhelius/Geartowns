@@ -133,21 +133,6 @@ static std::string hex_text(u32 value, int digits)
     return text;
 }
 
-static void split_instruction(const char* text, std::string& mnemonic, std::string& operands)
-{
-    char prefixes[128];
-    char name[128];
-    char rest[128];
-    gui_debug_split_instruction(text, prefixes, sizeof(prefixes), name, sizeof(name), rest, sizeof(rest));
-    mnemonic = prefixes;
-
-    if (!mnemonic.empty() && (name[0] != 0))
-        mnemonic += " ";
-
-    mnemonic += name;
-    operands = rest;
-}
-
 DebugAdapter::DebugAdapter(GeartownsCore* core)
 {
     m_core = core;
@@ -1636,9 +1621,11 @@ json DebugAdapter::GetDisassembly(const McpAddress& start, u32 end_address, int 
             continue;
         }
 
-        std::string mnemonic;
-        std::string operands;
-        split_instruction(record->name, mnemonic, operands);
+        char prefixes[128];
+        char mnemonic[128];
+        char operands[128];
+        gui_debug_split_instruction(record->name, prefixes, sizeof(prefixes), mnemonic, sizeof(mnemonic), operands,
+            sizeof(operands));
 
         json line = {
             {"linear", Hex32(record->linear)},
@@ -1647,6 +1634,9 @@ json DebugAdapter::GetDisassembly(const McpAddress& start, u32 end_address, int 
             {"operands", operands},
             {"length", record->size}
         };
+
+        if (prefixes[0] != 0)
+            line["prefixes"] = prefixes;
 
         if (!flat)
             line["logical"] = Hex(record->cs, 4) + ":" + Hex(record->eip, record->default32 ? 8 : 4);

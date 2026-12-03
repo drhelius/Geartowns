@@ -140,7 +140,7 @@ static void append_memory_term(char* expression, size_t expression_size, size_t&
 }
 
 static void append_displacement(char* expression, size_t expression_size, size_t& length, s32 displacement, bool direct,
-    int address_size)
+    bool unsigned_offset, int address_size)
 {
     if (direct)
     {
@@ -152,7 +152,7 @@ static void append_displacement(char* expression, size_t expression_size, size_t
         return;
     }
 
-    if (displacement > 0)
+    if (displacement > 0 || (unsigned_offset && displacement != 0))
         append_format(expression, expression_size, length, "+0x%X", (u32)displacement);
     else if (displacement < 0)
         append_format(expression, expression_size, length, "-0x%X", 0U - (u32)displacement);
@@ -163,6 +163,7 @@ static void format_memory(const I386_Decode_State& state, int width, bool pointe
     char expression[96] = { };
     size_t expression_length = 0;
     bool direct = false;
+    bool unsigned_offset = false;
 
     if (state.address_size == 2)
     {
@@ -203,6 +204,7 @@ static void format_memory(const I386_Decode_State& state, int width, bool pointe
         }
 
         direct = !has_base && state.sib_index == 4;
+        unsigned_offset = !has_base && (state.two_byte || state.opcode != 0x8D);
     }
     else
     {
@@ -212,7 +214,8 @@ static void format_memory(const I386_Decode_State& state, int width, bool pointe
             append_memory_term(expression, sizeof(expression), expression_length, register_name(32, state.rm));
     }
 
-    append_displacement(expression, sizeof(expression), expression_length, state.displacement, direct, state.address_size);
+    append_displacement(expression, sizeof(expression), expression_length, state.displacement, direct, unsigned_offset,
+        state.address_size);
 
     size_t length = 0;
 

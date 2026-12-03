@@ -902,7 +902,7 @@ json McpServer::BuildToolList()
 
     // Disassembly tools
     tools.push_back(make_tool("get_disassembly", "Get Disassembly",
-        "Disassemble current memory in Intel syntax: addresses, bytes, mnemonic and operands. Give "
+        "Disassemble current memory in Intel syntax: addresses, bytes, prefixes, mnemonic and operands. Give "
         "end_address or count, not both.", k_mcp_tool_read,
         {
             {"type", "object"},

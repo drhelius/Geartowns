@@ -826,6 +826,8 @@ static void format_instruction(I386_Disassembly_Context& context, char* output, 
     if (!valid_encoding(state, context.i486, context.i586, context.cpuid))
         format = "@invalid";
 
+    context.record->invalid = format[0] == '@';
+
     size_t length = 0;
 
     if (state.lock)

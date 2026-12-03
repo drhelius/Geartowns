@@ -1646,7 +1646,7 @@ json DebugAdapter::GetDisassembly(const McpAddress& start, u32 end_address, int 
         if (resolve_symbols && IsValidPointer(GetSymbolAt(record->linear)))
             line["symbol"] = GetSymbolAt(record->linear);
 
-        if (detailed)
+        if (detailed && !record->invalid)
         {
             int index = I386OpcodeIndex(record);
             u8 opcode = index < record->size ? record->opcodes[index] : 0;

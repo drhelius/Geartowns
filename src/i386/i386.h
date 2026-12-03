@@ -346,6 +346,7 @@ struct I386_Disassembler_Record
     I386_Execution_Mode mode;
     bool default32;
     bool text_pending;
+    bool invalid;
     u8 operands_offset;
 
     bool jump;
@@ -383,7 +384,7 @@ inline int I386PortOperand(const I386_Disassembler_Record* record, bool& immedia
     int index = I386OpcodeIndex(record);
     immediate = false;
 
-    if (index >= record->size)
+    if (record->invalid || index >= record->size)
         return -1;
 
     u8 opcode = record->opcodes[index];
@@ -401,7 +402,7 @@ inline int I386InterruptVector(const I386_Disassembler_Record* record)
 {
     int index = I386OpcodeIndex(record);
 
-    if (index >= record->size)
+    if (record->invalid || index >= record->size)
         return -1;
 
     switch (record->opcodes[index])

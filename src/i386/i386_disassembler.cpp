@@ -767,6 +767,51 @@ static bool valid_encoding(const I386_Decode_State& state, bool i486, bool i586)
     return true;
 }
 
+static bool operand_size_hidden(const I386_Decode_State& state)
+{
+    if (state.two_byte)
+    {
+        u8 opcode = state.opcode2;
+
+        return opcode == 0xA0 || opcode == 0xA1 || opcode == 0xA8 || opcode == 0xA9 ||
+            (opcode >= 0x80 && opcode <= 0x8F) || (opcode == 0x01 && state.reg <= 3);
+    }
+
+    switch (state.opcode)
+    {
+        case 0x06:
+        case 0x07:
+        case 0x0E:
+        case 0x16:
+        case 0x17:
+        case 0x1E:
+        case 0x1F:
+        case 0x68:
+        case 0x6A:
+        case 0x9A:
+        case 0xC2:
+        case 0xC3:
+        case 0xC8:
+        case 0xC9:
+        case 0xCA:
+        case 0xCB:
+        case 0xE0:
+        case 0xE1:
+        case 0xE2:
+        case 0xE3:
+        case 0xE8:
+        case 0xE9:
+        case 0xEA:
+        case 0xEB:
+            return true;
+        case 0xD9:
+        case 0xDD:
+            return state.memory_operand && (state.reg == 4 || state.reg == 6);
+    }
+
+    return (state.opcode & 0xF0) == 0x70;
+}
+
 static void format_instruction(I386_Disassembly_Context& context, char* output, size_t output_size)
 {
     const I386_Decode_State& state = *context.state;
@@ -799,6 +844,9 @@ static void format_instruction(I386_Disassembly_Context& context, char* output, 
     }
 
     mark_control_flow(state, *context.record);
+
+    if ((state.operand_size == 4) != context.default32 && operand_size_hidden(state))
+        append_format(output, output_size, length, "data%d ", state.operand_size * 8);
 
     // Instructions with implicit memory or counter registers show the address size and segment they use
     // An override on an instruction without memory operands shows too

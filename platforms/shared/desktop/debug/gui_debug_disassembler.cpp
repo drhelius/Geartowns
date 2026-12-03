@@ -1673,7 +1673,8 @@ static bool text_equals(const char* start, const char* end, const char* word)
 static bool is_prefix(const char* start, const char* end)
 {
     return text_equals(start, end, "LOCK") || text_equals(start, end, "REP") || text_equals(start, end, "REPE") ||
-        text_equals(start, end, "REPNE") || text_equals(start, end, "ADDR16") || text_equals(start, end, "ADDR32") ||
+        text_equals(start, end, "REPNE") || text_equals(start, end, "DATA16") || text_equals(start, end, "DATA32") ||
+        text_equals(start, end, "ADDR16") || text_equals(start, end, "ADDR32") ||
         text_equals(start, end, "ES") || text_equals(start, end, "CS") || text_equals(start, end, "SS") ||
         text_equals(start, end, "DS") || text_equals(start, end, "FS") || text_equals(start, end, "GS");
 }

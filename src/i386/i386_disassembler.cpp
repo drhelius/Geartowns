@@ -391,6 +391,8 @@ static void select_x87_format(const I386_Decode_State& state, char* selected, si
             snprintf(selected, selected_size, "fld st(%u)", index);
         else if (state.reg == 1)
             snprintf(selected, selected_size, "fxch st(%u)", index);
+        else if (state.reg == 3)
+            snprintf(selected, selected_size, "fstp1 st(%u)", index);
         else if (state.modrm == 0xD0)
             snprintf(selected, selected_size, "fnop");
         else if (state.modrm >= 0xE0 && state.modrm <= 0xE7 && IsValidPointer(k_d9_e0_names[index]))
@@ -421,15 +423,19 @@ static void select_x87_format(const I386_Decode_State& state, char* selected, si
 
     if (state.opcode == 0xDC)
     {
-        static const char* k_names[8] = { "fadd", "fmul", "fcom", "fcomp", "fsubr", "fsub", "fdivr", "fdiv" };
+        static const char* k_names[8] = { "fadd", "fmul", "fcom2", "fcomp3", "fsubr", "fsub", "fdivr", "fdiv" };
 
-        snprintf(selected, selected_size, "%s st(%u),st", k_names[state.reg], index);
+        if (state.reg == 2 || state.reg == 3)
+            snprintf(selected, selected_size, "%s st(%u)", k_names[state.reg], index);
+        else
+            snprintf(selected, selected_size, "%s st(%u),st", k_names[state.reg], index);
+
         return;
     }
 
     if (state.opcode == 0xDD)
     {
-        static const char* k_names[8] = { "ffree", NULL, "fst", "fstp", "fucom", "fucomp", NULL, NULL };
+        static const char* k_names[8] = { "ffree", "fxch4", "fst", "fstp", "fucom", "fucomp", NULL, NULL };
 
         if (IsValidPointer(k_names[state.reg]))
             snprintf(selected, selected_size, "%s st(%u)", k_names[state.reg], index);
@@ -445,6 +451,8 @@ static void select_x87_format(const I386_Decode_State& state, char* selected, si
 
         if (state.modrm == 0xD9)
             snprintf(selected, selected_size, "fcompp");
+        else if (state.reg == 2)
+            snprintf(selected, selected_size, "fcomp5 st(%u)", index);
         else if (IsValidPointer(k_names[state.reg]))
             snprintf(selected, selected_size, "%s st(%u),st", k_names[state.reg], index);
         else
@@ -453,9 +461,17 @@ static void select_x87_format(const I386_Decode_State& state, char* selected, si
         return;
     }
 
-    if (state.opcode == 0xDF && state.modrm == 0xE0)
+    if (state.opcode == 0xDF)
     {
-        snprintf(selected, selected_size, "fnstsw ax");
+        static const char* k_names[4] = { "ffreep", "fxch7", "fstp8", "fstp9" };
+
+        if (state.modrm == 0xE0)
+            snprintf(selected, selected_size, "fnstsw ax");
+        else if (state.reg < 4)
+            snprintf(selected, selected_size, "%s st(%u)", k_names[state.reg], index);
+        else
+            snprintf(selected, selected_size, "@invalid");
+
         return;
     }
 

@@ -1551,15 +1551,43 @@ json DebugAdapter::WriteI386Register(const std::string& name, u32 value)
     return {{"success", true}, {"register", reg}, {"value", Hex32(value)}};
 }
 
-json DebugAdapter::GetDisassembly(u32 start_address, u32 end_address, int count, int code_size, bool resolve_symbols,
-    bool detailed)
+static bool block_code_segment(u32 linear, I386_Segment& code)
+{
+    if (linear > 0x10FFEF)
+        return false;
+
+    code.selector = linear > 0xFFFFF ? 0xFFFF : (u16)((linear >> 4) & 0xF000);
+    code.base = (u32)code.selector << 4;
+    code.limit = 0xFFFF;
+    return true;
+}
+
+json DebugAdapter::GetDisassembly(const McpAddress& start, u32 end_address, int count, int code_size,
+    bool resolve_symbols, bool detailed)
 {
     I386* cpu = m_core->GetI386();
     I386_State* state = cpu->GetState();
     I386_Segment code = state->segments[I386_SEGMENT_CS];
-    bool inside_cs = start_address - code.base <= code.limit;
+    u32 start_address = start.linear;
+    bool block_segments = false;
+    bool flat = false;
 
-    if (!inside_cs)
+    if (start.logical)
+    {
+        char error[128];
+
+        if (start.segment_register >= 0)
+            code = state->segments[start.segment_register];
+        else if (!gui_debug_i386_load_segment(*state, I386_SEGMENT_CS, start.segment, code, error, sizeof(error)))
+            return {{"error", error}};
+    }
+    else if (start_address - code.base > code.limit)
+    {
+        block_segments = state->execution_mode != I386_MODE_PROTECTED && block_code_segment(start_address, code);
+        flat = !block_segments;
+    }
+
+    if (flat)
     {
         code.selector = 0;
         code.base = 0;
@@ -1580,6 +1608,9 @@ json DebugAdapter::GetDisassembly(u32 start_address, u32 end_address, int count,
     while ((count > 0 ? (int)lines.size() < count : address <= end_address) &&
         (int)lines.size() < k_mcp_max_disassembly_lines)
     {
+        if (block_segments && !block_code_segment(address, code))
+            break;
+
         u32 eip = address - code.base;
         I386_Disassembler_Record decoded;
         I386_Disassembler_Record* record = eip <= code.limit && cpu->DisassemblePassive(code, eip, decoded) ?
@@ -1609,7 +1640,7 @@ json DebugAdapter::GetDisassembly(u32 start_address, u32 end_address, int count,
             {"length", record->size}
         };
 
-        if (record->cs != 0 || inside_cs)
+        if (!flat)
             line["logical"] = Hex(record->cs, 4) + ":" + Hex(record->eip, record->default32 ? 8 : 4);
 
         if (resolve_symbols && IsValidPointer(GetSymbolAt(record->linear)))
@@ -1703,7 +1734,9 @@ json DebugAdapter::GetDisassembly(u32 start_address, u32 end_address, int count,
     if (count <= 0)
         result["end_address"] = Hex32(end_address);
 
-    if (!inside_cs)
+    if (block_segments)
+        result["note"] = "The range is outside CS, decoded in the real-mode segment of its 64 KB block";
+    else if (flat)
         result["note"] = "The range is outside CS, decoded as flat code with the selected size";
 
     return result;

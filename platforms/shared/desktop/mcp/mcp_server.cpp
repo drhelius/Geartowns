@@ -909,7 +909,7 @@ json McpServer::BuildToolList()
             {"properties", {
                 {"start_address", {
                     {"type", "string"},
-                    {"description", MCP_ADDRESS_DESCRIPTION " Default the current instruction."}
+                    {"description", MCP_ADDRESS_DESCRIPTION " Default the current instruction. A segment decodes in it."}
                 }},
                 {"end_address", {
                     {"type", "string"},
@@ -2774,7 +2774,11 @@ json McpServer::ExecuteCommand(const std::string& toolName, const json& argument
         std::string code_size = arguments.value("code_size", "auto");
 
         if (!arguments.contains("start_address"))
+        {
+            address = McpAddress();
+            address.segment_register = -1;
             address.linear = m_debugAdapter.GetCurrentLinearPC();
+        }
         else if (!m_debugAdapter.ParseAddress(arguments["start_address"], address, error))
             return {{"error", error}};
 
@@ -2795,7 +2799,7 @@ json McpServer::ExecuteCommand(const std::string& toolName, const json& argument
         else
             end_address.linear = address.linear;
 
-        return m_debugAdapter.GetDisassembly(address.linear, end_address.linear, count,
+        return m_debugAdapter.GetDisassembly(address, end_address.linear, count,
             code_size == "16" ? 16 : code_size == "32" ? 32 : 0, arguments.value("resolve_symbols", false),
             arguments.value("detailed", false));
     }

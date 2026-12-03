@@ -54,7 +54,7 @@ bool I386::OPCode0F_0x06()
 bool I386::OPCode0F_0x07()
 {
     // LOADALL
-    if (m_i586)
+    if (m_i486)
         return OPCodes_Invalid();
 
     return OPCodes0F_LOADALL();

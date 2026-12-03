@@ -733,6 +733,7 @@ static bool valid_encoding(const I386_Decode_State& state, bool i486, bool i586,
             case 0x01:
                 return (state.reg > 3 && state.reg != 7) || state.memory_operand;
             case 0x07:
+                return !i486;
             case 0x10:
             case 0x11:
             case 0x12:

@@ -1618,8 +1618,16 @@ json DebugAdapter::GetDisassembly(const McpAddress& start, u32 end_address, int 
 
         if (!IsValidPointer(record) || record->name[0] == 0 || record->size <= 0)
         {
-            lines.push_back({{"linear", Hex32(address)}, {"bytes", ""}, {"mnemonic", "??"}, {"operands", ""},
-                {"length", 1}});
+            u8 value = 0;
+            bool readable = cpu->TryPeekLinear(address, value);
+            json unknown = {{"linear", Hex32(address)}, {"bytes", readable ? Hex(value, 2) : ""}, {"mnemonic", "??"},
+                {"operands", ""}, {"length", 1}};
+
+            if (!flat && eip <= code.limit)
+                unknown["logical"] = Hex(code.selector, 4) + ":" +
+                    Hex(eip, (code.attributes & I386_SEGMENT_DEFAULT_32) != 0 ? 8 : 4);
+
+            lines.push_back(unknown);
 
             if (address == 0xFFFFFFFFU)
                 break;

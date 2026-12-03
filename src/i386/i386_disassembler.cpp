@@ -830,6 +830,16 @@ static void format_instruction(I386_Disassembly_Context& context, char* output, 
 
     size_t length = 0;
 
+    if (context.record->invalid)
+    {
+        append_text(output, output_size, length, "db ");
+
+        for (u32 i = 0; i < state.length; i++)
+            append_format(output, output_size, length, i == 0 ? "0x%02X" : ",0x%02X", state.bytes[i]);
+
+        return;
+    }
+
     if (state.lock)
         append_text(output, output_size, length, "lock ");
 
@@ -837,16 +847,6 @@ static void format_instruction(I386_Disassembly_Context& context, char* output, 
         append_text(output, output_size, length, "repne ");
     else if (state.repeat == 3)
         append_text(output, output_size, length, "rep ");
-
-    if (format[0] == '@')
-    {
-        if (state.two_byte)
-            append_format(output, output_size, length, "db 0x0F,0x%02X", state.opcode2);
-        else
-            append_format(output, output_size, length, "db 0x%02X", state.opcode);
-
-        return;
-    }
 
     mark_control_flow(state, *context.record);
 

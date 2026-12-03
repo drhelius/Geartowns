@@ -77,6 +77,7 @@ struct I386_Disassembly_Context
     bool default32;
     bool i486;
     bool i586;
+    bool cpuid;
 };
 
 static void append_text(char* output, size_t output_size, size_t& length, const char* text)
@@ -717,7 +718,7 @@ static void mark_control_flow(const I386_Decode_State& state, I386_Disassembler_
 
 // Encoding rules only: protected-mode instructions keep their mnemonic in other modes, because look-ahead
 // disassembly cannot know the mode the code will run in
-static bool valid_encoding(const I386_Decode_State& state, bool i486, bool i586)
+static bool valid_encoding(const I386_Decode_State& state, bool i486, bool i586, bool cpuid)
 {
     if (state.invalid_lock)
         return false;
@@ -734,6 +735,8 @@ static bool valid_encoding(const I386_Decode_State& state, bool i486, bool i586)
             case 0x24:
             case 0x26:
                 return !i586 && state.reg >= (i486 ? 3 : 6);
+            case 0xA2:
+                return cpuid;
             case 0xC7:
                 return state.memory_operand && state.reg == 1;
             case 0xB2:
@@ -820,7 +823,7 @@ static void format_instruction(I386_Disassembly_Context& context, char* output, 
 
     format = select_group_format(state, format, selected, sizeof(selected), context.i486);
 
-    if (!valid_encoding(state, context.i486, context.i586))
+    if (!valid_encoding(state, context.i486, context.i586, context.cpuid))
         format = "@invalid";
 
     size_t length = 0;
@@ -1063,6 +1066,7 @@ void I386::FormatDisassemblerText(const I386_Decode_State& state, I386_Disassemb
     context.default32 = record.default32;
     context.i486 = m_i486;
     context.i586 = m_i586;
+    context.cpuid = m_cpuid;
 
     format_instruction(context, record.name, sizeof(record.name));
     uppercase_intel_identifiers(record.name);

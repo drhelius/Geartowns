@@ -1536,6 +1536,15 @@ json DebugAdapter::WriteI386Register(const std::string& name, u32 value)
     return {{"success", true}, {"register", reg}, {"value", Hex32(value)}};
 }
 
+static void flat_code_segment(I386_Segment& code)
+{
+    code.selector = 0;
+    code.base = 0;
+    code.limit = 0xFFFFFFFF;
+    code.attributes = (code.attributes & I386_SEGMENT_DEFAULT_32) | I386_SEGMENT_PRESENT | I386_SEGMENT_READABLE |
+        I386_SEGMENT_EXECUTABLE;
+}
+
 static bool block_code_segment(u32 linear, I386_Segment& code)
 {
     if (linear > 0x10FFEF)
@@ -1565,6 +1574,9 @@ json DebugAdapter::GetDisassembly(const McpAddress& start, u32 end_address, int 
             code = state->segments[start.segment_register];
         else if (!gui_debug_i386_load_segment(*state, I386_SEGMENT_CS, start.segment, code, error, sizeof(error)))
             return {{"error", error}};
+
+        if ((code.attributes & (I386_SEGMENT_EXPAND_DOWN | I386_SEGMENT_EXECUTABLE)) == I386_SEGMENT_EXPAND_DOWN)
+            return {{"error", "An expand-down segment holds no code; give a code segment or a linear address"}};
     }
     else if (start_address - code.base > code.limit)
     {
@@ -1573,13 +1585,7 @@ json DebugAdapter::GetDisassembly(const McpAddress& start, u32 end_address, int 
     }
 
     if (flat)
-    {
-        code.selector = 0;
-        code.base = 0;
-        code.limit = 0xFFFFFFFF;
-        code.attributes = (code.attributes & I386_SEGMENT_DEFAULT_32) | I386_SEGMENT_PRESENT | I386_SEGMENT_READABLE |
-            I386_SEGMENT_EXECUTABLE;
-    }
+        flat_code_segment(code);
 
     if (code_size == 16)
         code.attributes &= ~I386_SEGMENT_DEFAULT_32;
@@ -1593,8 +1599,11 @@ json DebugAdapter::GetDisassembly(const McpAddress& start, u32 end_address, int 
     while ((count > 0 ? (int)lines.size() < count : address <= end_address) &&
         (int)lines.size() < k_mcp_max_disassembly_lines)
     {
-        if (block_segments && !block_code_segment(address, code))
-            break;
+        if (block_segments && !flat && !block_code_segment(address, code))
+        {
+            flat = true;
+            flat_code_segment(code);
+        }
 
         u32 eip = address - code.base;
         I386_Disassembler_Record decoded;

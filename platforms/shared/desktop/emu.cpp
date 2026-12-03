@@ -108,6 +108,7 @@ static std::string global_key_map_path;
 static void load_media_thread_func(void);
 static void reset_buffers(void);
 static void set_debug_start_state(void);
+static void leave_breakpoint(void);
 static void reset_run_state(void);
 static const char* get_configurated_dir(int option, const char* path);
 static void get_video_recording_size(const GT_Runtime_Info& runtime, int* width, int* height);
@@ -1353,6 +1354,7 @@ void emu_debug_step_over(void)
     if (!IsValidPointer(geartowns))
         return;
 
+    leave_breakpoint();
     emu_debug_command = Debug_Command_StepOver;
     emu_debug_step_start = true;
     emu_resume();
@@ -1360,6 +1362,7 @@ void emu_debug_step_over(void)
 
 void emu_debug_step_into(void)
 {
+    leave_breakpoint();
     emu_debug_command = Debug_Command_Step;
     emu_debug_step_start = true;
     emu_resume();
@@ -1370,6 +1373,7 @@ bool emu_debug_step_out(void)
     if (!IsValidPointer(geartowns))
         return false;
 
+    leave_breakpoint();
     bool call = geartowns->GetI386()->AddStepOutBreakpoint();
 
     if (call)
@@ -1394,6 +1398,7 @@ void emu_debug_step_frames(int frames)
     if (frames < 1)
         frames = 1;
 
+    leave_breakpoint();
     emu_debug_step_frames_pending += frames;
     emu_debug_command = Debug_Command_StepFrame;
     emu_resume();
@@ -1422,6 +1427,7 @@ void emu_debug_break(void)
 
 void emu_debug_continue(void)
 {
+    leave_breakpoint();
     emu_debug_command = Debug_Command_Continue;
     emu_resume();
 }
@@ -1435,6 +1441,12 @@ void emu_debug_override_start(bool paused)
 void emu_debug_clear_start_override(void)
 {
     debug_start_override = false;
+}
+
+static void leave_breakpoint(void)
+{
+    if (IsValidPointer(geartowns) && config_debug.debug && (emu_debug_command == Debug_Command_None))
+        geartowns->GetI386()->SkipBreakpointAtPC();
 }
 
 static void set_debug_start_state(void)

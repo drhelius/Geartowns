@@ -272,7 +272,7 @@ go to 0600h first and the command to 0602h last.
   `controller_macro`. Keys a tool holds stay held when the window loses focus.
 - `write_io_port` does an OUT to any port above, so the device reacts and `io.writes` sees it. `debug_reset` resets,
   with `boot` to hold the boot keys.
-- Break on an interrupt line with `set_breakpoint_on_interrupt` and `irq` (0 timer, 1 keyboard, 6 floppy, 9 CD-ROM,
+- Break on an interrupt line with `breakpoints` `set` and `irq` (0 timer, 1 keyboard, 6 floppy, 9 CD-ROM,
   11 VSYNC, 13 sound), before the handler's first instruction.
 - Trace `pic.requests`, `pic.mask`, `pic.commands`, `pic.init`, `timer.timeouts`, `timer.counters`,
   `timer.interrupt_control`, `dma.registers`, `dma.requests`, `dma.ends`, `keyboard.keys`, `keyboard.reads`,

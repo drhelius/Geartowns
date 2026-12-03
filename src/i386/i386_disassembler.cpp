@@ -1264,6 +1264,7 @@ void I386::ResetDebuggerExecutionState()
     m_run_to_stack_check = false;
     m_breakpoint_hit = false;
     m_run_to_hit = false;
+    m_skip_breakpoint = false;
     m_breakpoint_hit_address = 0;
     m_debugger_hit_pending = false;
     m_last_exception.valid = false;
@@ -1400,6 +1401,13 @@ bool I386::RemoveBreakpoint(u32 start_address, u32 end_address, u8 type, u8 spac
             breakpoint.space == space)
         {
             m_breakpoints.erase(m_breakpoints.begin() + i);
+
+            if (m_breakpoint_hit && !m_run_to_hit && !m_breakpoint_hit_info.interrupt &&
+                (m_breakpoint_hit_info.request == I386_HIT_REQUEST_NONE) && ((m_breakpoint_hit_info.type & type) != 0) &&
+                (m_breakpoint_hit_info.space == space) && (m_breakpoint_hit_info.address >= start_address) &&
+                (m_breakpoint_hit_info.address <= end_address))
+                ClearBreakpointHit();
+
             EnableDebuggerChecks(m_debugger_checks);
             return true;
         }
@@ -1500,6 +1508,11 @@ bool I386::RemoveInterruptBreakpoint(u8 vector, u8 source)
         if (m_interrupt_breakpoints[i].vector == vector && m_interrupt_breakpoints[i].source == source)
         {
             m_interrupt_breakpoints.erase(m_interrupt_breakpoints.begin() + i);
+
+            if (m_breakpoint_hit && !m_run_to_hit && m_breakpoint_hit_info.interrupt &&
+                (m_breakpoint_hit_info.vector == vector) && (m_breakpoint_hit_info.source == source))
+                ClearBreakpointHit();
+
             EnableDebuggerChecks(m_debugger_checks);
             return true;
         }
@@ -1667,6 +1680,14 @@ bool I386::CheckExecuteBreakpoints(bool regular, bool run_to)
         return false;
 
     u32 address = GetCurrentLinearPC();
+
+    if (m_skip_breakpoint)
+    {
+        m_skip_breakpoint = false;
+
+        if (m_skip_breakpoint_address == address)
+            return false;
+    }
 
     // Resuming from the stop address executes that instruction once without stopping again
     if (m_breakpoint_hit && m_breakpoint_hit_address == address)
@@ -1871,6 +1892,14 @@ void I386::ClearBreakpointHit()
 {
     m_breakpoint_hit = false;
     m_run_to_hit = false;
+}
+
+void I386::SkipBreakpointAtPC()
+{
+    u32 address = GetCurrentLinearPC();
+
+    m_skip_breakpoint = !m_breakpoint_hit && (GetBreakpointState(address) == I386_BREAKPOINT_STATE_ENABLED);
+    m_skip_breakpoint_address = address;
 }
 
 void I386::RecordDebuggerHit(bool interrupt, u8 type, u8 space, u32 address, u32 size, u8 vector, u8 source, u8 line, bool dma)

@@ -229,7 +229,7 @@ The FPU is synchronous: the CPU is charged the whole instruction and nothing ove
   stepped.
 - **`write_io_port`:** an OUT as the CPU does it, with `port` (hex), `value` (hex) and `size` 8, 16 or 32. The FPU has
   no port on the Towns, so it is of no use for the x87 itself.
-- **`set_breakpoint_on_interrupt`:** `vector` 7 with `source` exception stops on #NM and `vector` 16 on #MF, before
+- **`breakpoints` `set`:** `vector` 7 with `source` exception stops on #NM and `vector` 16 on #MF, before
   the handler's first instruction. Do not use `irq` 13 for the FPU: it is the sound IRQ.
 - **`get_pic_status`:** only to confirm that nothing FPU-related raises an IRQ; there is no coprocessor line.
 - **`set_trace_log`:** filter `cpu.exceptions` logs 7, 16 and 9 as they are raised, with `cpu.instructions` for the

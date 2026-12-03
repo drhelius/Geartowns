@@ -225,7 +225,7 @@ Pixels are linear: 4 bpp starts in the low nibble, 16 bpp is GRB 5:5:5, 24 bpp i
   `palette`) as PNG to find off-screen graphics. `get_screenshot` captures the output.
 - `write_io_port` reaches the output controller (0448h/044Ah) and the palette (FD90h onwards), which
   `write_crtc_register` does not. The VRAM views are memory areas for `read_memory` and `write_memory`.
-- Break on VSYNC with `set_breakpoint_on_interrupt` and `irq: 11`.
+- Break on VSYNC with `breakpoints` `set` and `irq: 11`.
 - Trace `video.crtc`, `video.output`, `video.palette`, `video.vram_mask`, `video.vsync` (IRQ11 and its clear),
   `video.fmr`, `video.hires` and `video.missed_vblank`, which reports frames in which the game did not access the
   address and operation given to `set_trace_log` as `vblank_watch_address` and `vblank_watch_operation`.

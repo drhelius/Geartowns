@@ -259,7 +259,7 @@ single step (BS) and task switch (BT). The debugger's own breakpoints are separa
 - `debug_get_status`, `debug_step_into`, `debug_step_over`, `debug_step_out` and `debug_run_to_cursor` control the run.
   `get_call_stack` lists calls, interrupts and exceptions. `get_disassembly` with `detailed` adds control flow, port
   names for IN and OUT, vector names for INT and, at the current instruction, the BIOS or DOS function in AX.
-- `set_breakpoint_on_interrupt` stops on a vector (exceptions 0-31, BIOS IRQs 40h-4Fh) with `source` `exception`,
+- `breakpoints` `set` stops on a vector (exceptions 0-31, BIOS IRQs 40h-4Fh) with `source` `exception`,
   `hardware`, `software` or `any`, or on an `irq` line. The debugger's breakpoints do not use DR0-DR7.
 - Trace `cpu.instructions` (every instruction), `cpu.irqs`, `cpu.exceptions` and `cpu.software_ints` (INT n with AX).
   `set_profiler` and `get_profiler_data` count cycles per function.

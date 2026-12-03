@@ -14,7 +14,7 @@ description: >-
 compatibility: >-
   Requires the Geartowns MCP server. Direct tool mode is the default. Before
   installing or configuring, call debug_get_status to check if the server is
-  already connected. If --mcp-router is enabled, use get_tool_info and
+  already connected. If --mcp-router is enabled, use search_tools and
   execute_tool for routed tools.
 metadata:
   author: drhelius
@@ -29,7 +29,7 @@ Hack, modify, and translate FM Towns games using the Geartowns emulator as an MC
 
 ## MCP Server Prerequisite
 
-**IMPORTANT — Check before installing:** Before attempting any installation or configuration, you MUST first verify if the Geartowns MCP server is already connected in your current session. In the default mode, call `debug_get_status` directly. If Geartowns was intentionally started with `--mcp-router`, call `get_tool_info` with `{"name":"debug_get_status"}`, then call `execute_tool` with `{"name":"debug_get_status","arguments":{}}`. A valid response from either workflow means the server is active and ready.
+**IMPORTANT — Check before installing:** Before attempting any installation or configuration, you MUST first verify if the Geartowns MCP server is already connected in your current session. In the default mode, call `debug_get_status` directly. If Geartowns was intentionally started with `--mcp-router`, `debug_get_status` is a direct tool too: call it the same way. A valid response means the server is active and ready.
 
 Only if neither workflow is available or the call fails, you need to help install and configure the Geartowns MCP server:
 
@@ -188,7 +188,7 @@ Most Japanese FM Towns software stores text as Shift-JIS: two bytes per kanji or
 1. `get_screenshot` of a screen with text and note the visible text
 2. Encode the Japanese text as Shift-JIS and search for the bytes with `memory_find` and `hex_bytes` (`text` matches bytes literally, so it only fits ASCII). Search Main RAM, and the disc or floppy image areas
 3. If nothing matches, the text may be compressed, use another encoding, or be drawn from a different table; trace the text routine instead (see the Translation Workflow)
-4. Set read breakpoints on suspected text addresses with `set_breakpoint` (type: read) to confirm they're used for rendering
+4. Set read breakpoints on suspected text addresses with `breakpoints` `set` (type: read) to confirm they're used for rendering
 5. `read_memory` around a hit to see the surrounding strings, and `get_screenshot` to correlate displayed text with memory contents
 
 To look at files on the media itself, `read_cdrom_sector` (by `lba`, `user` mode for the 2048-byte payload) and `read_floppy_sector` return raw sector data as hex; `list_cdrom_tracks` and `read_floppy_sector` without `sector` describe the layout.
@@ -210,8 +210,8 @@ Reference the video and sprite docs ([references/video.md](references/video.md),
 1. `debug_pause` → `get_disassembly` around code that loads data
 2. Look for MOV/LEA instructions with absolute or indexed addressing (`[ESI+EAX*4]`, `[table+EBX]`) — these point to data tables
 3. `read_memory` at the target addresses to dump the table contents (use `translate_address` if the address is linear or segmented)
-4. `add_memory_bookmark` to mark discovered data regions
-5. `add_symbol` to label data table entry points for future reference
+4. `memory_bookmarks` `add` to mark discovered data regions
+5. `symbols` `add` to label data table entry points for future reference
 
 ---
 
@@ -221,7 +221,7 @@ Reference the video and sprite docs ([references/video.md](references/video.md),
 
 ```
 1. Find the address using the search loop (above)
-2. Set a write breakpoint: set_breakpoint (type: write) on the address
+2. Set a write breakpoint: `breakpoints` `set` (type: write) on the address
 3. debug_continue → when it hits, get_disassembly to see the decrement code
 4. Note the instruction (e.g., DEC DWORD PTR [00012345] or MOV [ESI+0C], EAX)
 5. Option A: Periodically write_memory to reset the value (simple poke cheat)
@@ -232,14 +232,14 @@ Write breakpoints stop after the instruction that wrote, so look at the instruct
 
 ### Watching Values in Real-Time
 
-Use `add_memory_watch` on discovered addresses (8, 16, 32 or 64 bits). Watches appear in the emulator's GUI memory editor, letting you monitor values as the game runs — useful for verifying cheats work across different game situations.
+Use `memory_watches` `add` on discovered addresses (8, 16, 32 or 64 bits). Watches appear in the emulator's GUI memory editor, letting you monitor values as the game runs — useful for verifying cheats work across different game situations.
 
 ### Write Breakpoint Technique
 
 The most powerful cheat-finding technique:
 
 1. Find the variable address via memory search
-2. `set_breakpoint` (type: write) on that address
+2. `breakpoints` `set` (type: write) on that address
 3. `debug_continue` — the emulator stops when the game writes to that address
 4. `get_i386_status` + `get_disassembly` reveals the exact code modifying the value
 5. `get_call_stack` shows what triggered the write
@@ -255,14 +255,14 @@ The most powerful cheat-finding technique:
 2. Find text rendering code by setting write breakpoints on VRAM (graphics modes) or Sprite RAM, or I/O breakpoints (`space: io`) on the kanji ROM ports (see [references/io_ports.md](references/io_ports.md)) when the game reads glyphs from the Font ROM
 3. Trace back to find the character code and the routine that converts it to a glyph
 4. `get_frame_buffer` and `read_memory` to inspect the glyph bitmaps the game draws or keeps in RAM
-5. `add_symbol` to label the font routine and the text drawing routine
+5. `symbols` `add` to label the font routine and the text drawing routine
 
 ### 2. Find String Data
 
 1. `memory_find` with `hex_bytes` for the Shift-JIS encoding of known text, or look for sequential Shift-JIS byte pairs with `read_memory` on large ranges
 2. Check whether the game loads text from a file on the media: trace CD-ROM or floppy reads with `set_trace_log` (`filters: ["cpu", "cdrom", "fdc", "dma"]`) while the text appears
 3. Use `read_cdrom_sector` or `read_floppy_sector` to inspect the source data
-4. `add_memory_bookmark` to mark each string location
+4. `memory_bookmarks` `add` to mark each string location
 
 ### 3. Measure Space Constraints
 
@@ -307,12 +307,12 @@ Linear addresses seen in protected-mode code do not always equal Main RAM offset
 
 Keep your hacking session organized:
 
-- `add_memory_bookmark` — mark discovered data regions, variable locations, string tables
-- `add_memory_watch` — track values that change during gameplay
-- `add_symbol` — label addresses in disassembly for readability
-- `add_disassembler_bookmark` — mark code routines you've identified
+- `memory_bookmarks` `add` — mark discovered data regions, variable locations, string tables
+- `memory_watches` `add` — track values that change during gameplay
+- `symbols` `add` — label addresses in disassembly for readability
+- `disassembler_bookmarks` `add` — mark code routines you've identified
 
-Use `list_memory_bookmarks`, `list_memory_watches`, `list_symbols`, `list_disassembler_bookmarks` to review.
+Use `list` in `memory_bookmarks`, `memory_watches`, `disassembler_bookmarks` and `symbols` to review.
 
 ---
 

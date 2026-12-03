@@ -114,7 +114,7 @@ data mark.
   `command_decoded`, track, sector, data), `signals` (`busy`, `drq`, `intrq`, `irq6`), `drive_control` (`irq_enable`,
   `density`, `side`, `motor`, `slow_clock`), `drive_status` (`ready`), `drive_select` (`selected_drive`, `rpm`) and
   `drive_switch`.
-- `list_floppy_drives` shows each drive: `present`, `inserted`, `disk_name`, `image`, `media`, `rpm`,
+- `get_media_info` shows each drive in `floppy_drives`: `present`, `inserted`, `disk_name`, `file_path`, `media`, `rpm`,
   `write_protected`, `modified`, `geometry`, `head_cylinder`, `motor`, `ready`, `selected`.
 - `read_floppy_sector` takes `drive`, `cylinder`, `head` and a sector ID `sector`: the ID fields (C, H, R, N), density,
   deleted mark, status and hex data. Without `sector` it lists the track in disk order, which shows interleave and
@@ -124,7 +124,7 @@ data mark.
   first, where Remember Changes says. A disk a save state brought has no file, so `eject_floppy` needs
   `discard_changes` to drop its changes. `debug_reset` with `boot: floppy1` or `floppy2` holds F+0 or F+1.
 - The Floppy 0 Image and Floppy 1 Image memory areas hold the D77 images of section 5 for `read_memory`.
-- `get_dma_status` shows channel 0. Break on IRQ6 with `set_breakpoint_on_interrupt` and `irq: 6`, or on the ports with
-  `set_breakpoint` in the `io` space over 0200h-020Eh.
+- `get_dma_status` shows channel 0. Break on IRQ6 with `breakpoints` `set` and `irq: 6`, or on the ports with
+  `breakpoints` `set` in the `io` space over 0200h-020Eh.
 - Trace `fdc.commands` (each command with drive, cylinder, track, sector), `fdc.results` (the end of a command with its
   status) and `fdc.drives` (0208h drive control and 020Ch select writes).

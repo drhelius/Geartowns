@@ -32,6 +32,7 @@
 
 extern bool g_mcp_stdio_mode;
 extern bool g_mcp_router_enabled;
+extern bool g_mcp_pretty_json;
 
 static bool option_has_value(const char* option);
 static const char* option_value(int argc, char* argv[], int* i);
@@ -95,6 +96,10 @@ int main(int argc, char* argv[])
             else if ((strcmp(argv[i], "--mcp-router") == 0) || (strcmp(argv[i], "--mcp-enable-router") == 0))
             {
                 g_mcp_router_enabled = true;
+            }
+            else if (strcmp(argv[i], "--mcp-pretty") == 0)
+            {
+                g_mcp_pretty_json = true;
             }
             else if (strcmp(argv[i], "--headless") == 0)
             {
@@ -446,6 +451,7 @@ static void print_usage(const char* program)
     print_wrapped("      --mcp-stdio", "Auto-start MCP server with stdio transport");
     print_wrapped("      --mcp-http", "Auto-start MCP server with HTTP transport");
     print_wrapped("      --mcp-router", "Enable compact MCP tool routing");
+    print_wrapped("      --mcp-pretty", "Indent MCP tool results as readable JSON");
     print_wrapped("      --mcp-http-address A", "HTTP bind address (default: 127.0.0.1)");
     print_wrapped("      --mcp-http-port N", "HTTP port for MCP server (default: 7777)");
     print_wrapped("      --headless", "Run without GUI (requires MCP)");

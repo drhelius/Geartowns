@@ -2509,10 +2509,27 @@ bool gui_debug_memory_get_selection(const GT_Debug_Memory_Address& source, u32& 
 
 void gui_debug_memory_add_bookmark(const GT_Debug_Memory_Address& address, u32 end, const char* name)
 {
-    add_bookmark(address, end);
+    MemoryBookmark* bookmark = NULL;
+
+    for (size_t i = 0; i < memory_bookmarks.size(); i++)
+    {
+        if (gui_debug_memory_same_source(memory_bookmarks[i].address, address) &&
+            memory_bookmarks[i].address.address == address.address)
+        {
+            bookmark = &memory_bookmarks[i];
+            bookmark->end = end;
+            break;
+        }
+    }
+
+    if (!IsValidPointer(bookmark))
+    {
+        add_bookmark(address, end);
+        bookmark = &memory_bookmarks.back();
+    }
 
     if (IsValidPointer(name) && name[0] != 0)
-        strncpy_fit(memory_bookmarks.back().name, name, sizeof(memory_bookmarks.back().name));
+        strncpy_fit(bookmark->name, name, sizeof(bookmark->name));
 }
 
 bool gui_debug_memory_remove_bookmark(const GT_Debug_Memory_Address& address)
@@ -2557,8 +2574,25 @@ bool gui_debug_memory_add_watch(const GT_Debug_Memory_Address& address, const ch
     if (size_index < 0)
         return false;
 
-    add_watch(address);
-    MemoryWatch& watch = memory_watches.back();
+    MemoryWatch* existing = NULL;
+
+    for (size_t i = 0; i < memory_watches.size(); i++)
+    {
+        if (gui_debug_memory_same_source(memory_watches[i].address, address) &&
+            memory_watches[i].address.address == address.address)
+        {
+            existing = &memory_watches[i];
+            break;
+        }
+    }
+
+    if (!IsValidPointer(existing))
+    {
+        add_watch(address);
+        existing = &memory_watches.back();
+    }
+
+    MemoryWatch& watch = *existing;
     watch.size = size_index;
     GT_Debug_Memory_Status status;
     watch.valid = read_value(watch.address, size, watch.endian, watch.value, status);

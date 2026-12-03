@@ -123,6 +123,7 @@ public:
     const char* GetPendingHardDiskPath(int id) const;
     bool IsPendingHardDiskWriteProtected(int id) const;
     u32 GetHardDiskStateChanges() const;
+    const char* GetStateError() const;
     bool InsertMemoryCard(const u8* data, u32 size, bool write_protected);
     void EjectMemoryCard();
     bool IsMemoryCardStateChanged() const;
@@ -243,6 +244,7 @@ private:
     void SerializeMedia(StateSerializer& serializer, GT_SaveState_Media& media, u32 version);
     void SanitizeMachineConfig(GT_Machine_Config& config);
     std::string GetSaveStatePath(const char* path, int index);
+    bool FailState(const char* format, ...);
     bool ReadSaveStateHeader(std::istream& stream, size_t size, GT_SaveState_Header* header);
 
 private:
@@ -290,6 +292,7 @@ private:
     bool m_hard_disk_write_protected[GT_MAX_HARD_DISKS];
     bool m_hard_disk_pending[GT_MAX_HARD_DISKS];
     u32 m_hard_disk_state_changes;
+    char m_state_error[160];
     bool m_memory_card_state_changed;
     GT_Boot_Device m_boot_device;
     GT_Boot_Device m_default_boot_device;

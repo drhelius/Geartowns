@@ -242,10 +242,10 @@ window with the bank selected in 04F7h; the PCM wave RAM region shows all of it.
   hex `bytes` and a `repeat`, and refuses ROMs and the I/O PORTS area. LINEAR also takes `CS:1234` and `0008:00001234`.
 - `translate_address` shows how an address resolves: linear, PDE and PTE, physical, the bus and memory `region`, or why
   it fails. `get_page_directory` lists the present pages.
-- `set_breakpoint` in the `linear` space stops on CPU accesses; the `physical` space also stops on DMA.
-- `memory_search_capture`, `memory_search` and `memory_find` look for values and bytes in an area. `add_memory_watch`
-  (`size` 8, 16, 32 or 64 bits) shows a value in `list_memory_watches`, and with `freeze` writes it back every frame
-  like a cheat. Bookmarks and `select_memory_range` mark places for the Memory Workspace.
+- `breakpoints` `set` in the `linear` space stops on CPU accesses; the `physical` space also stops on DMA.
+- `memory_search_capture`, `memory_search` and `memory_find` look for values and bytes in an area. `memory_watches`
+  `add` (`size` 8, 16, 32 or 64 bits) shows a value in its `list`, and with `freeze` writes it back every frame
+  like a cheat. Bookmarks and `memory_selection` mark places for the Memory Workspace.
 - `get_system_status` shows the memory windows, the boot window, the dictionary window and bank, and the reset cause.
   `write_io_port` to 0404h, 0480h or 0484h switches the mapping.
 - Trace `system.memory_map` (each write to 0404h, 0480h and 0484h with the resulting window), `system.memory_card`

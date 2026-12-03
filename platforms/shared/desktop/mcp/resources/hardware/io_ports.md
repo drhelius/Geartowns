@@ -333,7 +333,7 @@ Loading counter 1 clears its latch. Counters 3 and 5 have no assigned clock, and
 - `write_io_port` (`port` hex, `value` hex, `size` 8, 16 or 32) does an OUT as the CPU does it, so the device reacts and
   the `io.writes` trace sees it. It reaches what the register tools do not: the YM3438, the volumes, the output
   controller, the sprite controller, the palette and any other port.
-- `set_breakpoint` with `space: io` stops on IN, OUT, INS and OUTS at a port or a range, for `read`, `write` or
+- `breakpoints` `set` with `space: io` stops on IN, OUT, INS and OUTS at a port or a range, for `read`, `write` or
   `access`. The hit names the port with the names in the tables above, and `get_disassembly` with `detailed` names the
   ports of IN and OUT.
 - Trace `io.reads` and `io.writes` for every port access, or the device's own filters (see its resource).

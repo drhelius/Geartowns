@@ -188,13 +188,13 @@ keys reach it through the key map, which can be changed per game. The mouse and 
   clicks as `controller_button` does. Example:
   `[{"tap":"run"},{"wait":30},{"press":"right"},{"wait":60},{"release":"right"},{"tap":"RETURN","device":"keyboard"}]`.
 - `mouse_move` goes to a screenshot pixel or by `dx` and `dy` counts, `mouse_click` presses a button (`click`,
-  `double_click`, `press`, `release` or `drag`), and `mouse_get_cursor` shows where the pointer was last measured.
+  `double_click`, `press`, `release` or `drag`), and the `cursor` of `get_input_state` shows where the pointer was last measured.
   `mouse_move` and `mouse_click` fail with "the software isn't reading the mouse" after 60 frames of counts nobody
   strobes. All three take `player`, by default the first connector set to mouse.
 - `keyboard_key`, `keyboard_type` and `host_key` type; `get_key_map`, `set_key_binding`, `set_key_mapping`,
   `open_key_mapper` and `close_key_mapper` manage the host key map; `get_keyboard_status` shows the interface.
 - `write_io_port` writes 04D6h as a driver does, so COM edges strobe the mouse and the trace sees them. Break on a
-  poll with `set_breakpoint` in the `io` space on 04D0h, 04D2h or 04D6h.
+  poll with `breakpoints` `set` in the `io` space on 04D0h, 04D2h or 04D6h.
 - Trace `input.reads` (each read: connector, device, the byte, the four lines, A, B and COM), `input.writes` (each 04D6h
   write with TRIG A, TRIG B, COM A, COM B and the previous value) and `input.changes` (pad and mouse button changes).
   The keyboard has `keyboard.keys`, `keyboard.reads` and `keyboard.commands`.

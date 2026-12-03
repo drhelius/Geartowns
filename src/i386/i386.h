@@ -660,6 +660,7 @@ public:
     bool GetBreakpointHit(I386_Breakpoint_Hit& hit) const;
     bool RunToBreakpointHit() const;
     void ClearBreakpointHit();
+    void SkipBreakpointAtPC();
     void RecordDebuggerDMA(u32 physical, u32 size, bool write);
 
     const std::vector<I386_CallStackEntry>& GetDisassemblerCallStack() const;
@@ -1790,6 +1791,8 @@ private:
     bool m_run_to_breakpoint_enabled;
     bool m_breakpoint_hit;
     bool m_run_to_hit;
+    bool m_skip_breakpoint;
+    u32 m_skip_breakpoint_address;
 
     BusTiming m_bus;
     bool m_bus_timed;

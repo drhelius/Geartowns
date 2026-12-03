@@ -195,7 +195,7 @@ The FMT-402 is optional, and absent ports read FFh. Only one card, with its outp
 - `set_audio_mute` mutes `fm` (channel 1-6), `pcm` (1-8), `cdda`, `buzzer`, `pcm16` or `midi` in the debugger only; the guest
   never sees it. `write_io_port` plays the chips without a game: the YM3438 (04D8h-04DEh), the volumes (04E0h/04E2h)
   and the RF5C68 (04F0h-04F8h).
-- Break on the sound interrupt with `set_breakpoint_on_interrupt` and `irq: 13`.
+- Break on the sound interrupt with `breakpoints` `set` and `irq: 13`.
 - Trace `fm.key`, `fm.frequency`, `fm.operators`, `fm.channels`, `fm.global`, `fm.dac`, `fm.timers`, `fm.irqs`,
   `pcm.channels`, `pcm.key`, `pcm.control`, `pcm.irqs`, `pcm16.registers`, `pcm16.data`, `pcm16.dma`, `pcm16.buffer`,
   `pcm16.irqs`, `midi.messages`, `midi.bytes`, `midi.registers`, `midi.irqs`, `mixer.volume` and `mixer.mute`.

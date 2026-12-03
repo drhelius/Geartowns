@@ -188,6 +188,7 @@ public:
 
     // Addresses
     bool ParseAddress(const std::string& text, McpAddress& address, std::string& error);
+    u32 GetCurrentLinearPC();
 
     // Breakpoints
     json SetBreakpoint(u32 address, u32 end_address, bool range, u8 type, u8 space);

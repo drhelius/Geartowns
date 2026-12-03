@@ -109,6 +109,8 @@ I386::I386()
     m_run_to_breakpoint_enabled = false;
     m_breakpoint_hit = false;
     m_run_to_hit = false;
+    m_skip_breakpoint = false;
+    m_skip_breakpoint_address = 0;
     memset(&m_breakpoint_hit_info, 0, sizeof(m_breakpoint_hit_info));
     m_debugger_checks = false;
     m_debugger_memory_checks = false;
@@ -391,6 +393,7 @@ void I386::Reset()
     m_run_to_breakpoint_enabled = false;
     m_breakpoint_hit = false;
     m_run_to_hit = false;
+    m_skip_breakpoint = false;
     m_breakpoint_hit_address = 0;
     m_debugger_hit_pending = false;
     UpdateExecuteFilter();

@@ -109,6 +109,7 @@ GeartownsCore::GeartownsCore()
     }
 
     m_hard_disk_state_changes = 0;
+    m_state_error[0] = 0;
     m_memory_card_state_changed = false;
     m_boot_device = GT_BOOT_DEVICE_AUTO;
     m_default_boot_device = GT_BOOT_DEVICE_AUTO;
@@ -1194,6 +1195,21 @@ u32 GeartownsCore::GetHardDiskStateChanges() const
     return m_hard_disk_state_changes;
 }
 
+const char* GeartownsCore::GetStateError() const
+{
+    return m_state_error;
+}
+
+bool GeartownsCore::FailState(const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vsnprintf(m_state_error, sizeof(m_state_error), format, args);
+    va_end(args);
+    Error("%s", m_state_error);
+    return false;
+}
+
 bool GeartownsCore::InsertMemoryCard(const u8* data, u32 size, bool write_protected)
 {
     return IsValidPointer(m_memory_card) && m_memory_card->Insert(data, size, write_protected);
@@ -1755,6 +1771,7 @@ bool GeartownsCore::LoadState(const char* path, int index)
     using namespace std;
 
     bool ret = false;
+    m_state_error[0] = 0;
     string full_path = GetSaveStatePath(path, index);
     Debug("Loading state from %s...", full_path.c_str());
 
@@ -1771,7 +1788,7 @@ bool GeartownsCore::LoadState(const char* path, int index)
             Error("Failed to load state from %s", full_path.c_str());
     }
     else
-        Error("Load state file doesn't exist: %s", full_path.c_str());
+        FailState("Save state file doesn't exist: %s", full_path.c_str());
 
     stream.close();
     return ret;
@@ -1782,16 +1799,10 @@ bool GeartownsCore::LoadState(const u8* buffer, size_t size, GT_SaveState_Media*
     Debug("Loading state from buffer [%zu bytes]...", size);
 
     if (!m_powered)
-    {
-        Error("Machine is not powered on when trying to load state");
-        return false;
-    }
+        return FailState("Machine is not powered on when trying to load state");
 
     if (!IsValidPointer(buffer) || size == 0)
-    {
-        Error("Invalid load state buffer");
-        return false;
-    }
+        return FailState("Invalid load state buffer");
 
     memory_input_stream direct_stream(reinterpret_cast<const char*>(buffer), size);
     return LoadState(direct_stream, media);
@@ -1800,12 +1811,10 @@ bool GeartownsCore::LoadState(const u8* buffer, size_t size, GT_SaveState_Media*
 bool GeartownsCore::LoadState(std::istream& stream, GT_SaveState_Media* media)
 {
     using namespace std;
+    m_state_error[0] = 0;
 
     if (!m_powered)
-    {
-        Error("Machine is not powered on when trying to load state");
-        return false;
-    }
+        return FailState("Machine is not powered on when trying to load state");
 
     GT_SaveState_Header_Libretro header = {};
 
@@ -1838,16 +1847,10 @@ bool GeartownsCore::LoadState(std::istream& stream, GT_SaveState_Media* media)
     Debug("Load state header version: %u", header.version);
 
     if (header.magic != GT_SAVESTATE_MAGIC)
-    {
-        Log("Invalid save state: 0x%08X", header.magic);
-        return false;
-    }
+        return FailState("Not a save state file");
 
     if ((header.version < GT_SAVESTATE_MIN_VERSION) || (header.version > GT_SAVESTATE_VERSION))
-    {
-        Error("Invalid save state version: %u", header.version);
-        return false;
-    }
+        return FailState("Invalid save state version: %u", header.version);
 
 #if !defined(__LIBRETRO__)
     if (is_desktop_savestate)
@@ -1862,16 +1865,10 @@ bool GeartownsCore::LoadState(std::istream& stream, GT_SaveState_Media* media)
         Debug("Load state header emu build: %s", desktop_header.emu_build);
 
         if (desktop_header.size != size)
-        {
-            Error("Invalid save state size: %u", desktop_header.size);
-            return false;
-        }
+            return FailState("Invalid save state size: %u", desktop_header.size);
 
         if (desktop_header.rom_crc != m_media->GetCRC())
-        {
-            Error("Invalid save state media crc: 0x%08X", desktop_header.rom_crc);
-            return false;
-        }
+            return FailState("Invalid save state media crc: 0x%08X", desktop_header.rom_crc);
     }
 #endif
 
@@ -1891,19 +1888,13 @@ bool GeartownsCore::LoadState(std::istream& stream, GT_SaveState_Media* media)
         (m_machine_config.midi_card == machine_config.midi_card);
 
     if (!same_machine)
-    {
-        Error("Save state is for another machine configuration");
-        return false;
-    }
+        return FailState("Save state is for another machine configuration");
 
     GT_SaveState_Media state_media = {};
     SerializeMedia(serializer, state_media, header.version);
 
     if (stream.fail())
-    {
-        Error("Failed to unserialize save state");
-        return false;
-    }
+        return FailState("Failed to unserialize save state");
 
     state_media.valid = true;
 
@@ -1914,16 +1905,14 @@ bool GeartownsCore::LoadState(std::istream& stream, GT_SaveState_Media* media)
         if ((state_media.hard_disk_attached[i] != disk->IsAttached()) ||
             (disk->IsAttached() && (state_media.hard_disk_blocks[i] != disk->GetImage()->GetBlocks())))
         {
-            Error("Save state is for another hard disk on SCSI ID %d", i);
-            return false;
+            return FailState("Save state is for another hard disk on SCSI ID %d", i);
         }
     }
 
     if ((state_media.memory_card_inserted != m_memory_card->IsInserted()) ||
         (m_memory_card->IsInserted() && (state_media.memory_card_size != m_memory_card->GetSize())))
     {
-        Error("Save state is for another IC memory card");
-        return false;
+        return FailState("Save state is for another IC memory card");
     }
 
     bool mount = IsValidPointer(media);
@@ -1939,20 +1928,14 @@ bool GeartownsCore::LoadState(std::istream& stream, GT_SaveState_Media* media)
             (mount && disk->IsInserted());
 
         if (other_disk)
-        {
-            Error("Save state is for another disk in floppy drive %d", i + 1);
-            return false;
-        }
+            return FailState("Save state is for another disk in floppy drive %d", i + 1);
     }
 
     bool other_disc = state_media.cdrom_inserted ?
         (m_media->IsReady() ? state_media.cdrom_crc != m_media->GetCRC() : mount) : (mount && m_media->IsReady());
 
     if (other_disc)
-    {
-        Error("Save state is for another CD-ROM disc");
-        return false;
-    }
+        return FailState("Save state is for another CD-ROM disc");
 
     m_scheduler->LoadState(stream, header.version);
     m_memory->LoadState(stream, header.version);
@@ -1974,10 +1957,7 @@ bool GeartownsCore::LoadState(std::istream& stream, GT_SaveState_Media* media)
     m_memory_card->LoadState(stream, header.version);
 
     if (stream.fail())
-    {
-        Error("Failed to unserialize save state");
-        return false;
-    }
+        return FailState("Failed to unserialize save state");
 
     m_hard_disk_state_changes = 0;
 

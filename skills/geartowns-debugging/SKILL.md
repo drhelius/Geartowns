@@ -16,7 +16,7 @@ description: >-
 compatibility: >-
   Requires the Geartowns MCP server. Direct tool mode is the default. Before
   installing or configuring, call debug_get_status to check if the server is
-  already connected. If --mcp-router is enabled, use get_tool_info and
+  already connected. If --mcp-router is enabled, use search_tools and
   execute_tool for routed tools.
 metadata:
   author: drhelius
@@ -31,7 +31,7 @@ Debug FM Towns games using the Geartowns emulator as an MCP server. Control exec
 
 ## MCP Server Prerequisite
 
-**IMPORTANT — Check before installing:** Before attempting any installation or configuration, you MUST first verify if the Geartowns MCP server is already connected in your current session. In the default mode, call `debug_get_status` directly. If Geartowns was intentionally started with `--mcp-router`, call `get_tool_info` with `{"name":"debug_get_status"}`, then call `execute_tool` with `{"name":"debug_get_status","arguments":{}}`. A valid response from either workflow means the server is active and ready.
+**IMPORTANT — Check before installing:** Before attempting any installation or configuration, you MUST first verify if the Geartowns MCP server is already connected in your current session. In the default mode, call `debug_get_status` directly. If Geartowns was intentionally started with `--mcp-router`, `debug_get_status` is a direct tool too: call it the same way. A valid response means the server is active and ready.
 
 Only if neither workflow is available or the call fails, you need to help install and configure the Geartowns MCP server:
 
@@ -92,7 +92,7 @@ load_bios → load_media → get_media_info → get_i386_status → get_screensh
 
 Start every session by making sure the firmware is loaded (`load_bios` with the firmware directory, unless it is already configured), then load the CD image, confirming it loaded correctly with `get_media_info`, then checking CPU state and taking a screenshot to understand the current game state. Games are CD images (`.cue`, `.chd`, `.iso`, `.zip`) loaded with `load_media`. Some titles also need a boot floppy: use `insert_floppy` with a `.d77`, `.d88`, `.hdm`, `.img`, `.xdf`, `.mfm`, `.m3u` or `.zip` image in drive 0 or 1. Titles installed to a hard disk run from a raw image on a SCSI ID: `attach_hard_disk` (or `load_media` with `.hdd`, `.h0`-`.h6`, `.hdm` over 8 MB), which a running machine takes at the next reset. Saves and Towns OS files on an IC memory card use `insert_memory_card` (or `load_media` with `.icm`). `list_recent_media` shows recently opened images. The machine runs after a load or reset unless the emulator's Start Paused setting is on; pass `stop_at_start: true` to `debug_reset`, or to a `load_media` that starts the machine, to stop before the first instruction, and read `paused` in the answer.
 
-Load symbols with `load_symbols` (a text file with `ADDRESS NAME` or `NAME = ADDRESS` per line) or add individual labels with `add_symbol`.
+Load symbols with `symbols` `load` (a text file with `ADDRESS NAME` or `NAME = ADDRESS` per line) or add individual labels with `symbols` `add`.
 
 ### 2. Pause and Inspect
 
@@ -120,20 +120,20 @@ Use breakpoints to stop execution at points of interest:
 
 | Breakpoint Type | Tool | Use Case |
 |---|---|---|
-| Execution | `set_breakpoint` (type: execute) | Stop before the instruction at the address runs |
-| Read | `set_breakpoint` (type: read) | Stop when memory is read |
-| Write | `set_breakpoint` (type: write) | Stop when memory is written |
-| Access | `set_breakpoint` (type: access) | Stop on any read or write |
-| I/O port | `set_breakpoint` (space: io) | Stop on IN/OUT/INS/OUTS to a port |
-| Range | `set_breakpoint` (end_address) | Cover an address range (same type and space) |
-| Interrupt | `set_breakpoint_on_interrupt` (vector) | Stop on entry to an interrupt vector (0-255) |
-| IRQ | `set_breakpoint_on_interrupt` (irq) | Stop when the PIC delivers an IRQ line (0-15), whatever its vector |
+| Execution | `breakpoints` `set` (type: execute) | Stop before the instruction at the address runs |
+| Read | `breakpoints` `set` (type: read) | Stop when memory is read |
+| Write | `breakpoints` `set` (type: write) | Stop when memory is written |
+| Access | `breakpoints` `set` (type: access) | Stop on any read or write |
+| I/O port | `breakpoints` `set` (space: io) | Stop on IN/OUT/INS/OUTS to a port |
+| Range | `breakpoints` `set` (end_address) | Cover an address range (same type and space) |
+| Interrupt | `breakpoints` `set` (vector) | Stop on entry to an interrupt vector (0-255) |
+| IRQ | `breakpoints` `set` (irq) | Stop when the PIC delivers an IRQ line (0-15), whatever its vector |
 
 Breakpoints support three address spaces (`space`): `linear` (default), `physical` and `io`. Execute breakpoints are linear or physical. `enabled: false` adds or keeps a breakpoint disabled. Interrupt breakpoints by `vector` take a `source` (`any`, `exception`, `hardware`, `software`) and stop before the handler's first instruction.
 
 **Important**: Read, write and access breakpoints stop *after* the instruction that made the memory access, so the PC is at the following instruction. Execute breakpoints stop before the instruction runs. `debug_get_status` reports in `breakpoint` what stopped execution (kind, space, address, size, or the vector and source of an interrupt).
 
-Manage breakpoints with `list_breakpoints` (address, interrupt and IRQ breakpoints), `remove_breakpoint` and `clear_breakpoint_on_interrupt` (by `vector` and `source`, or by `irq`).
+Manage breakpoints with `breakpoints` `list` (address, interrupt and IRQ breakpoints) and `remove` (by address, by `vector` and `source`, or by `irq`).
 
 ### 4. Step Through Code
 
@@ -217,10 +217,9 @@ Tracing is essential for understanding timing-sensitive code, interrupt handlers
 - `list_cdrom_tracks` — the disc TOC: track types, start and end MSF, LBA, length
 - `read_cdrom_sector` — read one sector of the image by `lba` (`mode`: `user` 2048 bytes or `raw` 2352 bytes). Does not move the drive head
 - `get_fdc_status` — MB8877 floppy controller: decoded command, registers, BUSY/DRQ/INTRQ, drive control
-- `list_floppy_drives` — both drives: image, disk name, media, geometry, write protect, head position, motor
+- `get_media_info` — both floppy drives (`floppy_drives`: image, disk name, media, geometry, write protect, head position, motor) and SCSI IDs 0-6 (`hard_disks`: image, size, write protect, unwritten blocks and changes waiting for a reset, and whether the machine has the interface)
 - `read_floppy_sector` — read a sector by ID (`drive`, `cylinder`, `head`, `sector`); without `sector` it lists the track's sector IDs
 - `get_scsi_status` — SCSI host interface: control and status bits, bus phase, target, DRQ/IRQ8, the command in progress and each disk's sense
-- `list_hard_disks` — SCSI IDs 0-6: image, size, write protect, unwritten blocks and changes waiting for a reset, and whether the machine has the interface
 - `attach_hard_disk` / `detach_hard_disk` — change a SCSI ID's disk (at the next reset on a running machine); `create_size_mb` makes an image first, formatted unless `formatted` is false
 - `read_hard_disk_sector` — read a 512-byte sector by `id` and `lba` as the machine sees it, without bus traffic
 - `flush_hard_disks` — write pending changes to the image files now
@@ -241,16 +240,16 @@ Use screenshots after stepping or continuing to see the visual impact of changes
 1. `debug_reset` with `stop_at_start: true` (after `load_bios` if the firmware is not configured) — the CPU stops in real mode at the reset vector inside the System ROM
 2. `get_disassembly` at `CS:EIP` to follow the firmware boot code
 3. Set execution breakpoints along the way, then `debug_continue`
-4. Once the game is loaded from CD or floppy, `get_call_stack` and `add_symbol` to label the entry points
+4. Once the game is loaded from CD or floppy, `get_call_stack` and `symbols` `add` to label the entry points
 
 ### Finding an Interrupt Handler
 
 1. `get_pic_status` to read the vectors programmed into the master and slave PICs (the FM Towns BIOS uses 40h-47h and 48h-4Fh; IRQ11 is VSYNC, IRQ9 is the CD-ROM, IRQ6 is the floppy)
-2. `set_breakpoint_on_interrupt` with the `irq` line (it follows the line whatever vector the PIC uses), or with that `vector` (`source`: `hardware`), or read the handler address with `get_i386_descriptors` (`table: idt`) and set an execution breakpoint there
+2. `breakpoints` `set` with the `irq` line (it follows the line whatever vector the PIC uses), or with that `vector` (`source`: `hardware`), or read the handler address with `get_i386_descriptors` (`table: idt`) and set an execution breakpoint there
 3. `debug_continue` to run until the IRQ fires
 4. `get_i386_status` + `get_disassembly` to see the handler code
 5. `get_call_stack` to see how deep you are
-6. `add_symbol` to label the handler address and any subroutines it calls
+6. `symbols` `add` to label the handler address and any subroutines it calls
 
 ### Protected Mode and DOS Extender Code
 
@@ -273,17 +272,17 @@ Towns OS runs MS-DOS in real mode and starts 32-bit protected-mode applications 
 
 ### Analyzing a Subroutine
 
-1. `set_breakpoint` at the subroutine entry point
+1. `breakpoints` `set` at the subroutine entry point
 2. `debug_continue` → when hit, `get_i386_status`
 3. Step through with `debug_step_into` / `debug_step_over`
 4. After each step: check registers, read relevant memory
-5. `add_symbol` for the routine and any called subroutines
-6. `add_disassembler_bookmark` to mark interesting locations
+5. `symbols` `add` for the routine and any called subroutines
+6. `disassembler_bookmarks` `add` to mark interesting locations
 
 ### Tracking a Variable
 
-1. `add_memory_watch` on the variable's address — watches are visible in the emulator GUI
-2. Set a write breakpoint with `set_breakpoint` (type: write) on that address
+1. `memory_watches` `add` on the variable's address — watches are visible in the emulator GUI
+2. Set a write breakpoint with `breakpoints` `set` (type: write) on that address
 3. When hit, `get_disassembly` around the previous instructions reveals what code is modifying it
 4. `get_call_stack` shows the call chain leading to the write
 
@@ -315,7 +314,7 @@ Towns OS runs MS-DOS in real mode and starts 32-bit protected-mode applications 
 ### Floppy Boot Debugging
 
 1. `insert_floppy` with the disk image in `drive` 0 (use `set_floppy_write_protect` to keep the image untouched)
-2. `list_floppy_drives` and `read_floppy_sector` without `sector` to confirm the image geometry and sector IDs
+2. `get_media_info` and `read_floppy_sector` without `sector` to confirm the image geometry and sector IDs
 3. `set_trace_log` with `filters: ["cpu", "fdc", "dma"]` to trace controller commands and IRQ6
 4. `get_fdc_status` to inspect the MB8877 command and registers while paused
 5. `read_floppy_sector` to compare what the game read with the image contents
@@ -331,7 +330,7 @@ Towns OS runs MS-DOS in real mode and starts 32-bit protected-mode applications 
 - `controller_set_type` selects the device on a game port (`auto`, `none`, `original_gamepad`, `marty_gamepad`, `six_button_gamepad`, `mouse`); `auto` takes the device the game database names for the loaded game, or the default
 - `controller_button` presses, releases or taps pad buttons; on a mouse port the directions move the mouse and A/B are the left/right buttons
 - `mouse_click` with `x`, `y` clicks at a screen pixel from `get_screenshot` (`double_click`, `right` button, `press_frames`/`release_frames` for software that needs longer clicks); `drag` with `to_x`, `to_y` drags in one call and always releases, or use `press`/`release` around a `mouse_move`
-- `mouse_move` places the pointer; with a button held it moves straight from the last known position without measuring (`estimated`), and `mouse_get_cursor` reads where it was last measured or estimated without running frames
+- `mouse_move` places the pointer; with a button held it moves straight from the last known position without measuring (`estimated`), and `get_input_state` (`cursor` of the mouse port in `players`) reads where it was last measured or estimated without running frames
 - If the pointer isn't found, the error says why; software that hides the pointer while busy usually works on a retry
 - `get_input_state` shows each port's device, its setting and where it came from, and the pressed buttons and keys
 
@@ -363,9 +362,9 @@ Offsets in region areas are 0-based. ROMs, media images and I/O PORTS cannot be 
 
 ## Organizing Your Debug Session
 
-- **Symbols**: Use `add_symbol` liberally to label addresses you've identified — makes disassembly readable. Use `list_symbols` (with `filter`, an exact `name` or an `address`) to review
-- **Bookmarks**: Use `add_disassembler_bookmark` for code locations and `add_memory_bookmark` for data regions
-- **Watches**: Use `add_memory_watch` for variables you're tracking across steps (8, 16, 32 or 64 bits)
+- **Symbols**: Use `symbols` `add` liberally to label addresses you've identified — makes disassembly readable. Use `symbols` `list` (with `filter`, an exact `name` or an `address`) to review
+- **Bookmarks**: Use `disassembler_bookmarks` `add` for code locations and `memory_bookmarks` `add` for data regions
+- **Watches**: Use `memory_watches` `add` for variables you're tracking across steps (8, 16, 32 or 64 bits)
 - **Save states**: Use `save_state` / `load_state` to snapshot and restore emulator state at interesting points; a load puts the saved frame back on screen (`frame_restored`)
 - **Rewind**: Use `get_rewind_status` + `rewind_seek` to scrub back through recent execution history without manual save states
 - **Screenshots**: Capture visual state with `get_screenshot` after significant changes

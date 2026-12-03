@@ -44,7 +44,7 @@ This downloads and configures the skills for use with your AI agent. See the [sk
 - Call stack analysis and CPU profiling
 - Organizing debug sessions with symbols, bookmarks, and watches
 
-**Key MCP tools used**: `debug_pause`, `debug_step_into`, `debug_step_over`, `debug_step_out`, `set_breakpoint`, `set_breakpoint_on_interrupt`, `get_i386_status`, `get_i386_descriptors`, `translate_address`, `get_disassembly`, `get_call_stack`, `set_trace_log`, `get_trace_log`, `get_crtc_registers`, `get_pic_status`, `get_ym3438_status`, `list_sprites`, `add_symbol`, `get_screenshot`
+**Key MCP tools used**: `debug_pause`, `debug_step_into`, `debug_step_over`, `debug_step_out`, `breakpoints`, `get_i386_status`, `get_i386_descriptors`, `translate_address`, `get_disassembly`, `get_call_stack`, `set_trace_log`, `get_trace_log`, `get_crtc_registers`, `get_pic_status`, `get_ym3438_status`, `list_sprites`, `symbols` `add`, `get_screenshot`
 
 **Example prompts**:
 - "Find the VSYNC interrupt handler and analyze what it does"
@@ -68,7 +68,7 @@ This downloads and configures the skills for use with your AI agent. See the [sk
 - Save state management for safe experimentation
 - Fast forwarding to reach specific game states
 
-**Key MCP tools used**: `memory_search_capture`, `memory_search`, `memory_find`, `read_memory`, `write_memory`, `translate_address`, `set_breakpoint` (write type), `add_memory_watch`, `add_memory_bookmark`, `save_state`, `load_state`, `toggle_fast_forward`, `get_screenshot`, `list_sprites`, `get_sprite`, `get_frame_buffer`, `read_cdrom_sector`, `controller_button`, `keyboard_key`
+**Key MCP tools used**: `memory_search_capture`, `memory_search`, `memory_find`, `read_memory`, `write_memory`, `translate_address`, `breakpoints` (write type), `memory_watches`, `memory_bookmarks`, `save_state`, `load_state`, `toggle_fast_forward`, `get_screenshot`, `list_sprites`, `get_sprite`, `get_frame_buffer`, `read_cdrom_sector`, `controller_button`, `keyboard_key`
 
 **Example prompts**:
 - "Find the lives counter and give me infinite lives"

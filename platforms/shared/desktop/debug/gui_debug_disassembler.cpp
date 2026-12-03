@@ -137,6 +137,7 @@ static void interrupt_tooltip(const I386_Disassembler_Record* record, int vector
 static const I386_Disassembler_Record* find_covering_record(u32 address);
 static int find_line(u32 address);
 static bool is_record_stale(I386* cpu, const I386_Disassembler_Record* record);
+static void format_logical(char* text, size_t text_size, u16 selector, u32 offset, bool code32);
 static void set_breakpoint_enabled(u32 address, bool enabled);
 static void prepare_symbol_rows(const char* filter);
 static void resolve_logical_symbols(void);
@@ -1540,8 +1541,10 @@ static void draw_disassembly(void)
 
                 if (config_debug.dis_show_segment)
                 {
+                    char logical[24];
+                    format_logical(logical, sizeof(logical), record->cs, record->eip, record->default32);
                     ImGui::SameLine();
-                    ImGui::TextColored(marked ? red : (stale ? gray : magenta), "%s:%08X", record->segment, record->eip);
+                    ImGui::TextColored(marked ? red : (stale ? gray : magenta), "%s", logical);
                 }
 
                 ImGui::SameLine();
@@ -2042,8 +2045,10 @@ void gui_debug_window_call_stack(void)
             if (ImGui::Selectable("##call", false))
                 request_goto_address(entry->dest_linear);
 
+            char logical[24];
+            format_logical(logical, sizeof(logical), entry->dest_cs, entry->dest, entry->dest_code32);
             ImGui::SameLine(0, 0);
-            ImGui::TextColored(cyan, "%04X:%08X", entry->dest_cs, entry->dest);
+            ImGui::TextColored(cyan, "%s", logical);
 
             // Interrupt and exception frames show where they came from
             if (entry->interrupt)
@@ -2072,15 +2077,17 @@ void gui_debug_window_call_stack(void)
             if (ImGui::Selectable("##source", false))
                 request_goto_address(entry->src_linear);
 
+            format_logical(logical, sizeof(logical), entry->src_cs, entry->src, entry->src_code32);
             ImGui::SameLine(0, 0);
-            ImGui::TextColored(cyan, "%04X:%08X", entry->src_cs, entry->src);
+            ImGui::TextColored(cyan, "%s", logical);
             ImGui::TableNextColumn();
 
             if (ImGui::Selectable("##return", false))
                 request_goto_address(entry->back_linear);
 
+            format_logical(logical, sizeof(logical), entry->back_cs, entry->back, entry->src_code32);
             ImGui::SameLine(0, 0);
-            ImGui::TextColored(cyan, "%04X:%08X", entry->back_cs, entry->back);
+            ImGui::TextColored(cyan, "%s", logical);
             ImGui::PopID();
         }
 
@@ -2311,7 +2318,11 @@ static void save_instruction(FILE* file, const I386_Disassembler_Record* record,
         operands[0] != 0 ? " " : "", operands);
 
     if (segment)
-        fprintf(file, "%s:%08X ", record->segment, record->eip);
+    {
+        char logical[24];
+        format_logical(logical, sizeof(logical), record->cs, record->eip, record->default32);
+        fprintf(file, "%s ", logical);
+    }
 
     fprintf(file, "%08X  %s", record->linear, instruction);
 
@@ -2720,4 +2731,12 @@ static bool is_symbol_name(const char* text)
     }
 
     return true;
+}
+
+static void format_logical(char* text, size_t text_size, u16 selector, u32 offset, bool code32)
+{
+    if (code32)
+        snprintf(text, text_size, "%04X:%08X", selector, offset);
+    else
+        snprintf(text, text_size, "%04X:%04X    ", selector, offset & 0xFFFF);
 }

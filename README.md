@@ -389,6 +389,8 @@ Geartowns provides [Agent Skills](https://agentskills.io/) that teach AI assista
 
 Install with `npx skills add drhelius/geartowns`. See the [skills README](skills/README.md) for details.
 
+To install the skills together with the MCP server in Claude Code, Codex or GitHub Copilot CLI, use the [Geartowns plugin](MCP_README.md#plugin).
+
 ## Hardware Accuracy
 
 Geartowns is being developed based on the results of the [FM Towns Hardware Tests](https://github.com/drhelius/fmtowns-tests).

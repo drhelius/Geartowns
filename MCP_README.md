@@ -149,6 +149,34 @@ Get a desktop build of Geartowns from the [downloads](README.md#downloads) or [b
 - **Linux:** `/path/to/geartowns`
 - **Windows:** `C:/path/to/geartowns.exe`
 
+### Plugin
+
+The Geartowns plugin sets up the MCP server and installs the [Agent Skills](skills/README.md) in one step. It finds
+Geartowns by itself, see the [plugin requirements](https://github.com/drhelius/agent-plugins#requirements).
+
+- **Claude Code:**
+
+  ```bash
+  claude plugin marketplace add drhelius/agent-plugins
+  claude plugin install geartowns@drhelius
+  ```
+
+- **Codex:**
+
+  ```bash
+  codex plugin marketplace add drhelius/agent-plugins
+  codex plugin add geartowns@drhelius
+  ```
+
+- **GitHub Copilot CLI:**
+
+  ```bash
+  copilot plugin marketplace add drhelius/agent-plugins
+  copilot plugin install geartowns@drhelius
+  ```
+
+Use the manual setup below for HTTP mode, options such as `--headless` or `--mcp-router`, or other clients.
+
 ### STDIO Mode with Claude Code
 
 1. **Add the Geartowns MCP server** using the CLI:

@@ -903,7 +903,7 @@ json McpServer::BuildToolList()
     // Disassembly tools
     tools.push_back(make_tool("get_disassembly", "Get Disassembly",
         "Disassemble current memory in Intel syntax: addresses, bytes, mnemonic and operands. Give "
-        "end_address or count.", k_mcp_tool_read,
+        "end_address or count, not both.", k_mcp_tool_read,
         {
             {"type", "object"},
             {"properties", {
@@ -2784,6 +2784,9 @@ json McpServer::ExecuteCommand(const std::string& toolName, const json& argument
 
         if (count == 0 && !arguments.contains("end_address"))
             return {{"error", "Give end_address or count"}};
+
+        if (count != 0 && arguments.contains("end_address"))
+            return {{"error", "Give end_address or count, not both"}};
 
         if (count == 0)
         {

@@ -1762,11 +1762,11 @@ json DebugAdapter::ListCallStack()
         const I386_CallStackEntry& entry = entries[i];
         json item = {
             {"kind", kind_names[entry.type & 3]},
-            {"from", {{"logical", FormatLogical(entry.src_cs, entry.src, entry.src_linear)},
+            {"from", {{"logical", FormatLogical(entry.src_cs, entry.src, entry.src_code32)},
                 {"linear", Hex32(entry.src_linear)}}},
-            {"to", {{"logical", FormatLogical(entry.dest_cs, entry.dest, entry.dest_linear)},
+            {"to", {{"logical", FormatLogical(entry.dest_cs, entry.dest, entry.dest_code32)},
                 {"linear", Hex32(entry.dest_linear)}}},
-            {"return", {{"logical", FormatLogical(entry.back_cs, entry.back, entry.back_linear)},
+            {"return", {{"logical", FormatLogical(entry.back_cs, entry.back, entry.src_code32)},
                 {"linear", Hex32(entry.back_linear)}}}
         };
 
@@ -6865,17 +6865,8 @@ bool DebugAdapter::GetAreaRange(const GuiDebugMemoryArea& area, const json& argu
     return true;
 }
 
-std::string DebugAdapter::FormatLogical(u16 selector, u32 offset, u32 linear)
+std::string DebugAdapter::FormatLogical(u16 selector, u32 offset, bool code32)
 {
-    I386_Disassembler_Record* record = m_core->GetI386()->GetDisassemblerRecord(linear);
-    const I386_Segment& cs = m_core->GetI386()->GetState()->segments[I386_SEGMENT_CS];
-    bool code32 = true;
-
-    if (IsValidPointer(record) && record->size > 0)
-        code32 = record->default32;
-    else if (selector == cs.selector)
-        code32 = (cs.attributes & I386_SEGMENT_DEFAULT_32) != 0;
-
     return Hex(selector, 4) + ":" + Hex(offset, code32 ? 8 : 4);
 }
 

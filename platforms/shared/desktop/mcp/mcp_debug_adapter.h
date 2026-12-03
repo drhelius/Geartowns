@@ -384,7 +384,7 @@ private:
     bool GetAreaRange(const GuiDebugMemoryArea& area, const json& arguments, u32& start, u32& size,
         std::string& error);
     const char* GetSymbolAt(u32 linear);
-    std::string FormatLogical(u16 selector, u32 offset, u32 linear);
+    std::string FormatLogical(u16 selector, u32 offset, bool code32);
     void AddMediaStateChanges(json& result);
 
 private:

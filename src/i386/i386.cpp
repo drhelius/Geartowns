@@ -1736,6 +1736,9 @@ bool I386::EnterInterrupt(u8 vector, u32 return_eip, GT_Bus_Access_Context& cont
 {
     u16 return_cs = m_state.segments[I386_SEGMENT_CS].selector;
     u32 return_base = m_state.segments[I386_SEGMENT_CS].base;
+#if !defined(GT_DISABLE_DISASSEMBLER)
+    bool return_code32 = (m_state.segments[I386_SEGMENT_CS].attributes & I386_SEGMENT_DEFAULT_32) != 0;
+#endif
     u32 source_eip = m_state.eip;
 
     if (unlikely(m_debugger_interrupt_checks))
@@ -1761,7 +1764,8 @@ bool I386::EnterInterrupt(u8 vector, u32 return_eip, GT_Bus_Access_Context& cont
 
 #if !defined(GT_DISABLE_DISASSEMBLER)
         if (result)
-            PushCallStack(return_cs, return_base, source_eip, saved_return_eip, get_call_type(software, external), vector);
+            PushCallStack(return_cs, return_base, return_code32, source_eip, saved_return_eip,
+                get_call_type(software, external), vector);
 #endif
 
         if (result && unlikely(m_debugger_interrupt_checks))
@@ -1812,7 +1816,8 @@ bool I386::EnterInterrupt(u8 vector, u32 return_eip, GT_Bus_Access_Context& cont
     }
 
 #if !defined(GT_DISABLE_DISASSEMBLER)
-    PushCallStack(return_cs, return_base, source_eip, (u16)return_eip, get_call_type(software, external), vector);
+    PushCallStack(return_cs, return_base, return_code32, source_eip, (u16)return_eip, get_call_type(software, external),
+        vector);
 #endif
 
     if (unlikely(m_debugger_interrupt_checks))

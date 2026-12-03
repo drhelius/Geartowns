@@ -2318,7 +2318,7 @@ void I386::SetDisassemblerCallStack(const std::vector<I386_CallStackEntry>& call
     m_disassembler_call_stack = call_stack;
 }
 
-void I386::PushCallStack(u16 src_cs, u32 src_base, u32 src, u32 back, I386_Call_Type type, u8 vector)
+void I386::PushCallStack(u16 src_cs, u32 src_base, bool src_code32, u32 src, u32 back, I386_Call_Type type, u8 vector)
 {
     I386_CallStackEntry entry;
     bool interrupt = type != I386_CALL;
@@ -2327,9 +2327,11 @@ void I386::PushCallStack(u16 src_cs, u32 src_base, u32 src, u32 back, I386_Call_
     entry.type = (u8)type;
     entry.vector = vector;
     entry.src_cs = src_cs;
+    entry.src_code32 = src_code32;
     entry.src = src;
     entry.src_linear = src_base + src;
     entry.dest_cs = m_state.segments[I386_SEGMENT_CS].selector;
+    entry.dest_code32 = (m_state.segments[I386_SEGMENT_CS].attributes & I386_SEGMENT_DEFAULT_32) != 0;
     entry.dest = m_state.eip;
     entry.dest_linear = m_state.segments[I386_SEGMENT_CS].base + entry.dest;
     entry.back_cs = src_cs;

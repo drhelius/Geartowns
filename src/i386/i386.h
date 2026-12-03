@@ -525,6 +525,8 @@ struct I386_CallStackEntry
     u16 stack_selector;
     u32 stack_pointer;
     bool interrupt;
+    bool src_code32;
+    bool dest_code32;
     u8 type;
     u8 vector;
 };
@@ -1001,9 +1003,9 @@ private:
     NO_INLINE void DisassembleExecuted(const I386_Segment& code, u32 eip);
     void SetDisassemblerRecord(u32 linear, I386_Disassembler_Record* record);
     void ClearDisassemblerPages();
-    void PushCallStack(u16 src_cs, u32 src_base, u32 src, u32 back, I386_Call_Type type, u8 vector);
+    void PushCallStack(u16 src_cs, u32 src_base, bool src_code32, u32 src, u32 back, I386_Call_Type type, u8 vector);
     void PopCallStack();
-    bool TrackCall(bool completed, u16 cs, u32 base);
+    bool TrackCall(bool completed, u16 cs, u32 base, bool code32);
     bool TrackReturn(bool completed);
     bool DeferIO();
     bool SynchronizeIOAccess();

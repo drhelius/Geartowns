@@ -232,7 +232,7 @@ INLINE void I386::DisassembleInstruction(u32 eip)
 }
 
 // A task CALL that faults or traps after entering the new task keeps its frame below the exception's
-INLINE bool I386::TrackCall(bool completed, u16 cs, u32 base)
+INLINE bool I386::TrackCall(bool completed, u16 cs, u32 base, bool code32)
 {
 #if !defined(GT_DISABLE_DISASSEMBLER)
     bool entered = completed || m_task_call_entered;
@@ -241,11 +241,13 @@ INLINE bool I386::TrackCall(bool completed, u16 cs, u32 base)
     if (entered)
     {
         int return_size = m_instruction.call_return_size != 0 ? m_instruction.call_return_size : m_instruction.operand_size;
-        PushCallStack(cs, base, m_instruction.start_eip, Truncate(m_instruction.next_eip, return_size * 8), I386_CALL, 0);
+        PushCallStack(cs, base, code32, m_instruction.start_eip, Truncate(m_instruction.next_eip, return_size * 8),
+            I386_CALL, 0);
     }
 #else
     UNUSED(cs);
     UNUSED(base);
+    UNUSED(code32);
 #endif
     return completed;
 }

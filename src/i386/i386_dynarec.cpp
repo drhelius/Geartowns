@@ -1156,7 +1156,8 @@ void I386::DynarecCall(I386* cpu)
 {
     const I386_Segment& code = cpu->m_state.segments[I386_SEGMENT_CS];
     const DynarecBlock& caller = cpu->m_dynarec_blocks[cpu->m_dynarec_current];
-    cpu->PushCallStack(code.selector, code.base, caller.call_eip, caller.call_next_eip, I386_CALL, 0);
+    cpu->PushCallStack(code.selector, code.base, (code.attributes & I386_SEGMENT_DEFAULT_32) != 0, caller.call_eip,
+        caller.call_next_eip, I386_CALL, 0);
 }
 #endif
 

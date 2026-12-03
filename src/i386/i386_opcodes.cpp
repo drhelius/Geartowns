@@ -955,7 +955,8 @@ bool I386::OPCode0x9A()
     // CALL ptr16:16/32
     u16 cs = m_state.segments[I386_SEGMENT_CS].selector;
     u32 base = m_state.segments[I386_SEGMENT_CS].base;
-    return TrackCall(OPCodes_CALL_Far(), cs, base);
+    bool code32 = (m_state.segments[I386_SEGMENT_CS].attributes & I386_SEGMENT_DEFAULT_32) != 0;
+    return TrackCall(OPCodes_CALL_Far(), cs, base, code32);
 }
 
 bool I386::OPCode0x9B()
@@ -1428,7 +1429,9 @@ bool I386::OPCode0xE8()
     // CALL near rel16/32
     u16 cs = m_state.segments[I386_SEGMENT_CS].selector;
     u32 base = m_state.segments[I386_SEGMENT_CS].base;
-    return TrackCall(m_instruction.operand_size == 4 ? OPCodes_CALL_Near<32>() : OPCodes_CALL_Near<16>(), cs, base);
+    bool code32 = (m_state.segments[I386_SEGMENT_CS].attributes & I386_SEGMENT_DEFAULT_32) != 0;
+    return TrackCall(m_instruction.operand_size == 4 ? OPCodes_CALL_Near<32>() : OPCodes_CALL_Near<16>(), cs, base,
+        code32);
 }
 
 bool I386::OPCode0xE9()
@@ -1571,13 +1574,14 @@ bool I386::OPCode0xFF()
     // Group 5 r/m16/32
     u16 cs = m_state.segments[I386_SEGMENT_CS].selector;
     u32 base = m_state.segments[I386_SEGMENT_CS].base;
+    bool code32 = (m_state.segments[I386_SEGMENT_CS].attributes & I386_SEGMENT_DEFAULT_32) != 0;
     bool completed = m_instruction.operand_size == 4 ? OPCodes_Group5<32>() : OPCodes_Group5<16>();
 
     // CALL near and CALL far are the call stack entries of the group
     if (m_instruction.reg != 2 && m_instruction.reg != 3)
         return completed;
 
-    return TrackCall(completed, cs, base);
+    return TrackCall(completed, cs, base, code32);
 }
 
 bool I386::IsLockAllowed(const InstructionContext& instruction) const

@@ -1565,6 +1565,7 @@ json DebugAdapter::GetDisassembly(const McpAddress& start, u32 end_address, int 
     u32 start_address = start.linear;
     bool block_segments = false;
     bool flat = false;
+    bool past_end = false;
 
     if (start.logical)
     {
@@ -1628,6 +1629,12 @@ json DebugAdapter::GetDisassembly(const McpAddress& start, u32 end_address, int 
 
             address++;
             continue;
+        }
+
+        if (count <= 0 && (u64)address + (u32)record->size - 1 > end_address)
+        {
+            past_end = true;
+            break;
         }
 
         char prefixes[128];
@@ -1740,6 +1747,9 @@ json DebugAdapter::GetDisassembly(const McpAddress& start, u32 end_address, int 
 
     if (count <= 0)
         result["end_address"] = Hex32(end_address);
+
+    if (past_end)
+        result["past_end"] = Hex32(address);
 
     if (block_segments)
         result["note"] = "The range is outside CS, decoded in the real-mode segment of its 64 KB block";

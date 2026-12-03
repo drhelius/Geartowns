@@ -913,7 +913,7 @@ json McpServer::BuildToolList()
                 }},
                 {"end_address", {
                     {"type", "string"},
-                    {"description", "Last byte, inclusive; at most 0x10000 bytes on."}
+                    {"description", "Last byte, inclusive; at most 0x10000 bytes on. An instruction past it is left out."}
                 }},
                 {"count", {
                     {"type", "integer"},

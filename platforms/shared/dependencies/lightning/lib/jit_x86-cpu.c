@@ -3504,7 +3504,7 @@ static void
 _ldr_ui(jit_state_t *_jit, jit_int32_t r0, jit_int32_t r1)
 {
     rex(0, 0, r0, _NOREG, r1);
-    ic(0x63);
+    ic(0x8b);
     rx(r0, 0, r1, _NOREG, _SCL1);
 }
 
@@ -3517,14 +3517,14 @@ _ldi_ui(jit_state_t *_jit, jit_int32_t r0, jit_word_t i0)
     rel = rel < 0 ? rel - 8 : rel + 8;
     if (can_sign_extend_int_p(rel)) {
 	rex(0, 0, r0, _NOREG, _NOREG);
-	ic(0x63);
+	ic(0x8b);
 	rx(r0, i0 - (_jit->pc.w + 5), _NOREG, _NOREG, _SCL8);
     }
     else
 #endif
     if (address_p(i0)) {
 	rex(0, 0, r0, _NOREG, _NOREG);
-	ic(0x63);
+	ic(0x8b);
 	rx(r0, i0, _NOREG, _NOREG, _SCL1);
     }
     else {

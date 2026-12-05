@@ -27,6 +27,9 @@ includes the backend of the host.
 - x86 Win64: the prolog and epilog save and restore all 128 bits of XMM6-XMM15 with `movupd` in 16-byte slots.
   Upstream restores them with `movsd`, which clears bits 127:64, so every return from generated code breaks the
   caller's vector registers.
+- x86-64: the zero-extending 32-bit loads `ldr_ui` and `ldi_ui` are `mov` (`8B`), as `ldxr_ui` and `ldxi_ui` already
+  were, not `movsxd` without REX.W (`63`). Processors zero-extend both, but Rosetta 2 sign-extends the second, so on
+  Apple silicon an x86-64 build got the upper half of a loaded value with bit 31 set wrong.
 - `jit_frame` and `jit_tramp` save only the callee-saved general registers. Generated code uses no FP registers, so
   saving XMM6-XMM15 (Win64), v8-v15 (aarch64) or f14-f31 (ppc) on every entry was wasted time.
 - MSVC: no GNU case ranges in x86 `patch_at`, and the aarch64 `_lrotr` is `_lrotr_r`, since `_lrotr` is an intrinsic.

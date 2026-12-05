@@ -49,6 +49,7 @@ static const u32 k_dynarec_max_sites = 64;
 static const u32 k_dynarec_lives = GT_DYNAREC_MAX_BLOCKS * 2;
 static const u32 k_dynarec_checks = GT_DYNAREC_MAX_BLOCKS * 4;
 static const u32 k_dynarec_max_checks = 64;
+static const u32 k_dynarec_incoming = GT_DYNAREC_MAX_BLOCKS * 4;
 static const u32 k_dynarec_default_threshold = 8;
 static const u32 k_dynarec_default_block_limit = 64;
 static const u32 k_dynarec_frame_compiles = 500;
@@ -128,6 +129,7 @@ void I386::EnableDynarec(bool enable)
     m_dynarec_sites = new DynarecSite[k_dynarec_sites];
     m_dynarec_lives = new u16[k_dynarec_lives];
     m_dynarec_checks = new DynarecCheck[k_dynarec_checks];
+    m_dynarec_incoming = new DynarecIncoming[k_dynarec_incoming];
     m_dynarec_region_generation = 0;
 
     // The entry function stays at the start of the code memory, flushes start after it
@@ -208,6 +210,7 @@ void I386::FlushDynarec()
     m_dynarec_sites_used = 0;
     m_dynarec_lives_used = 0;
     m_dynarec_checks_used = 0;
+    m_dynarec_incoming_used = 0;
     m_dynarec_code_used = m_dynarec_code_start;
     m_dynarec_link_block = k_dynarec_none;
     m_dynarec_flushes++;
@@ -520,8 +523,11 @@ INLINE I386::DynarecBlock* I386::FindDynarecBlock(u8 entry, bool fetch)
         block.state = k_dynarec_counting;
         block.hits = 0;
         block.page = k_dynarec_none;
-        block.link[0] = k_dynarec_none;
-        block.link[1] = k_dynarec_none;
+        block.link[0].code = NULL;
+        block.link[0].block = k_dynarec_none;
+        block.link[1].code = NULL;
+        block.link[1].block = k_dynarec_none;
+        block.incoming = k_dynarec_none;
         block.hash_next = m_dynarec_hash[hash];
         m_dynarec_hash[hash] = index;
     }
@@ -656,12 +662,43 @@ NO_INLINE void I386::CompileDynarecBlock(DynarecBlock& block, u32 available)
 void I386::LinkDynarecBlock(u32 from, u8 slot, u32 to)
 {
     DynarecBlock& block = m_dynarec_blocks[from];
-    const DynarecBlock& next = m_dynarec_blocks[to];
+    DynarecBlock& next = m_dynarec_blocks[to];
 
     if (block.state != k_dynarec_compiled || block.key != next.key)
         return;
 
-    block.link[slot] = to;
+    DynarecLink& link = block.link[slot];
+
+    if (link.block != to)
+    {
+        if (m_dynarec_incoming_used == k_dynarec_incoming)
+            ClearDynarecLinks();
+
+        DynarecIncoming& incoming = m_dynarec_incoming[m_dynarec_incoming_used];
+        incoming.from = (from << 1) | slot;
+        incoming.next = next.incoming;
+        next.incoming = m_dynarec_incoming_used++;
+    }
+
+    link.code = next.code;
+    link.fit = next.fit_clocks;
+    link.block = to;
+    link.epoch = next.epoch;
+}
+
+void I386::ClearDynarecLinks()
+{
+    for (u32 i = 0; i < m_dynarec_block_count; i++)
+    {
+        DynarecBlock& block = m_dynarec_blocks[i];
+        block.link[0].code = NULL;
+        block.link[0].block = k_dynarec_none;
+        block.link[1].code = NULL;
+        block.link[1].block = k_dynarec_none;
+        block.incoming = k_dynarec_none;
+    }
+
+    m_dynarec_incoming_used = 0;
 }
 
 // After a state load or a reset the bytes of a block may have changed without a write the CPU saw
@@ -748,6 +785,19 @@ void I386::RemoveDynarecBlock(u32 index)
     if (index == m_dynarec_current)
         m_dynarec_dirty = true;
 
+    for (u32 i = block.incoming; i != k_dynarec_none; i = m_dynarec_incoming[i].next)
+    {
+        u32 from = m_dynarec_incoming[i].from;
+        DynarecLink& link = m_dynarec_blocks[from >> 1].link[from & 1];
+
+        if (link.block == index)
+        {
+            link.code = NULL;
+            link.block = k_dynarec_none;
+        }
+    }
+
+    block.incoming = k_dynarec_none;
     block.state = k_dynarec_dead;
     block.page = k_dynarec_none;
     m_dynarec_invalidations++;

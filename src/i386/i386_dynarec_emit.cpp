@@ -63,7 +63,6 @@ static const bool k_dynarec_near_fallbacks = true;
 #else
 static const bool k_dynarec_near_fallbacks = false;
 #endif
-static const u32 k_dynarec_compiled = 1;
 static const int k_dynarec_cold_paths = 128;
 static const int k_dynarec_cold_margin = 32;
 
@@ -94,7 +93,8 @@ enum Dynarec_Cold
     DYNAREC_COLD_SLOW_STORE,
     DYNAREC_COLD_LINE,
     DYNAREC_COLD_MISALIGNED,
-    DYNAREC_COLD_LEAVE
+    DYNAREC_COLD_LEAVE,
+    DYNAREC_COLD_LINK
 };
 
 enum Dynarec_Access
@@ -2210,6 +2210,11 @@ void DynarecEmitter::EmitColdPath(const ColdPath& cold)
             m_leave_used = true;
             jit_patch_at(jit_jmpi(), m_leave);
             return;
+        case DYNAREC_COLD_LINK:
+            jit_movi(JIT_R0, (jit_word_t)cold.value);
+            jit_movi(DR_T4, (jit_word_t)(uintptr_t)m_cpu->m_dynarec_link);
+            jit_jmpr(DR_T4);
+            return;
         case DYNAREC_COLD_LINE:
         {
             intptr_t fraction = Offset(&m_cpu->m_bus_fraction);
@@ -2362,12 +2367,16 @@ void DynarecEmitter::EmitBlock()
 
     m_block->fit = next;
     m_block->fit_clocks = next->clocks;
-    m_block->link[0] = 0xFFFFFFFFU;
-    m_block->link[1] = 0xFFFFFFFFU;
+    m_block->link[0].code = NULL;
+    m_block->link[0].block = 0xFFFFFFFFU;
+    m_block->link[1].code = NULL;
+    m_block->link[1].block = 0xFFFFFFFFU;
 
     // Blocks run in the frame of the entry function, with the CPU in V0
     jit_prolog();
     jit_tramp(k_dynarec_frame);
+    jit_movi(DR_T0, (jit_word_t)(u32)(m_block - m_cpu->m_dynarec_blocks));
+    jit_stxi_i(Offset(&m_cpu->m_dynarec_current), DR_CPU, DR_T0);
     m_block_start = jit_label();
     m_leave = jit_forward();
     m_leave_used = false;
@@ -2647,10 +2656,14 @@ void DynarecEmitter::Exit(int steps, u32 clocks, u32 flags, const BusRun* run)
     jit_jmpr(DR_T3);
 }
 
-// A static exit to the block at the EIP just stored, through the link code shared by every block. Without a transfer
-// the pending bus time is carried here too, so the link code finds none to count
+// A static exit to the block at the EIP just stored. Once the dispatcher links the slot, the exit goes straight into
+// that block while the slot's epoch is current and the slice budget covers the block's compiled bound
 void DynarecEmitter::ExitLinked(int steps, u32 clocks, u32 flags, int slot, const BusRun* run)
 {
+    intptr_t step_total = Offset(&m_cpu->m_dynarec_steps);
+    intptr_t clock_total = Offset(&m_cpu->m_dynarec_clocks);
+    u32 exit_flags = flags | k_dynarec_exit_link | (slot != 0 ? k_dynarec_exit_slot : 0);
+
     if (m_exit_written >= 0)
         Store486Written(m_exit_written);
 
@@ -2666,12 +2679,14 @@ void DynarecEmitter::ExitLinked(int steps, u32 clocks, u32 flags, int slot, cons
         EmitBusRun(*run, DR_T3);
     }
 
-    jit_movi(JIT_R0, (jit_word_t)(flags | k_dynarec_exit_link | (slot != 0 ? k_dynarec_exit_slot : 0)));
-    jit_movi(JIT_R1, (jit_word_t)steps);
-    jit_movi(JIT_R2, (jit_word_t)clocks);
+    LoadU32(DR_T0, DR_CPU, step_total);
+    jit_addi(DR_T0, DR_T0, (jit_word_t)steps);
+    jit_stxi_i(step_total, DR_CPU, DR_T0);
+    LoadU32(DR_T1, DR_CPU, clock_total);
+    jit_addi(DR_T1, DR_T1, (jit_word_t)clocks);
 
     if (IsValidPointer(run) && run->transfer)
-        jit_addr(JIT_R2, JIT_R2, DR_T3);
+        jit_addr(DR_T1, DR_T1, DR_T3);
     else if (m_timed)
     {
         intptr_t fraction = Offset(&m_cpu->m_bus_fraction);
@@ -2679,11 +2694,24 @@ void DynarecEmitter::ExitLinked(int steps, u32 clocks, u32 flags, int slot, cons
         jit_rshi(DR_T4, DR_T3, 16);
         jit_andi(DR_T3, DR_T3, 0xFFFF);
         jit_stxi_i(fraction, DR_CPU, DR_T3);
-        jit_addr(JIT_R2, JIT_R2, DR_T4);
+        jit_addr(DR_T1, DR_T1, DR_T4);
     }
 
+    jit_stxi_i(clock_total, DR_CPU, DR_T1);
+
+    ColdPath& link = *AddColdPath(DYNAREC_COLD_LINK, NULL);
+    link.value = exit_flags;
+
     jit_movi(DR_T3, (jit_word_t)(uintptr_t)&m_block->link[slot]);
-    jit_movi(DR_T4, (jit_word_t)(uintptr_t)m_cpu->m_dynarec_link);
+    jit_ldxi(DR_T4, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, code));
+    jit_patch_at(jit_beqi(DR_T4, 0), link.entry);
+    LoadU32(DR_T2, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, epoch));
+    LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_dynarec_epoch));
+    jit_patch_at(jit_bner(DR_T2, DR_T0), link.entry);
+    LoadU32(DR_T2, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, fit));
+    jit_addr(DR_T2, DR_T2, DR_T1);
+    LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_dynarec_remaining));
+    jit_patch_at(jit_bger_u(DR_T2, DR_T0), link.entry);
     jit_jmpr(DR_T4);
 }
 
@@ -2764,63 +2792,36 @@ void DynarecEmitter::ExitTo(u32 target, int steps, u32 clocks, int slot, const B
     m_exit_weight = weight;
 }
 
-// Takes the exit flags in R0, the steps and clocks of the block in R1 and R2 and its link slot in T3. Once the
-// dispatcher links the slot, the code goes straight into that block while it is valid and the slice budget covers it,
-// as the dispatcher would check it
+// Takes the exit flags in R0 and the link slot in T3, with the steps and clocks already counted, when the slot isn't
+// linked for this epoch or the slice budget doesn't cover the linked block's compiled bound: then the run from the
+// current queue level and the lines it misses decide
 void DynarecEmitter::EmitLink(jit_node* exit)
 {
     jit_live(JIT_R0);
-    jit_live(JIT_R1);
-    jit_live(JIT_R2);
     jit_live(DR_T3);
-    intptr_t step_total = Offset(&m_cpu->m_dynarec_steps);
-    intptr_t clock_total = Offset(&m_cpu->m_dynarec_clocks);
 
-    LoadU32(DR_T4, DR_CPU, step_total);
-    jit_addr(DR_T4, DR_T4, JIT_R1);
-    jit_stxi_i(step_total, DR_CPU, DR_T4);
-    LoadU32(JIT_R1, DR_CPU, clock_total);
-    jit_addr(JIT_R1, JIT_R1, JIT_R2);
-    jit_stxi_i(clock_total, DR_CPU, JIT_R1);
-
-    LoadU32(DR_T4, DR_T3, 0);
-    jit_node_t* unlinked = jit_beqi(DR_T4, (jit_word_t)0xFFFFFFFFU);
+    jit_ldxi(DR_T4, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, code));
+    jit_node_t* unlinked = jit_beqi(DR_T4, 0);
+    LoadU32(JIT_R1, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, epoch));
+    LoadU32(JIT_R2, DR_CPU, Offset(&m_cpu->m_dynarec_epoch));
+    jit_node_t* stale = jit_bner(JIT_R1, JIT_R2);
+    LoadU32(DR_T4, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, block));
     jit_muli(JIT_R2, DR_T4, (jit_word_t)sizeof(I386::DynarecBlock));
-    jit_movi(DR_T3, (jit_word_t)(uintptr_t)m_cpu->m_dynarec_blocks);
-    jit_addr(JIT_R2, JIT_R2, DR_T3);
-    jit_ldxi_uc(DR_T3, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, state));
-    jit_node_t* dead = jit_bnei(DR_T3, (jit_word_t)k_dynarec_compiled);
-    LoadU32(DR_T3, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, epoch));
-    LoadU32(JIT_R1, DR_CPU, Offset(&m_cpu->m_dynarec_epoch));
-    jit_node_t* stale = jit_bner(DR_T3, JIT_R1);
-    LoadU32(DR_T3, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, fit_clocks));
-    LoadU32(JIT_R1, DR_CPU, clock_total);
-    jit_addr(DR_T3, DR_T3, JIT_R1);
-    LoadU32(JIT_R1, DR_CPU, Offset(&m_cpu->m_dynarec_remaining));
-    jit_node_t* full = jit_bger_u(DR_T3, JIT_R1);
-    jit_node_t* enter = jit_label();
-    jit_stxi_i(Offset(&m_cpu->m_dynarec_current), DR_CPU, DR_T4);
-    jit_ldxi(JIT_R2, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, code));
-    jit_jmpr(JIT_R2);
-
-    // Past the compiled bound, the run from the current queue level and the lines it misses decide
-    jit_patch(full);
+    jit_movi(JIT_R1, (jit_word_t)(uintptr_t)m_cpu->m_dynarec_blocks);
+    jit_addr(JIT_R2, JIT_R2, JIT_R1);
     jit_stxi(Offset(&m_cpu->m_dynarec_spill), DR_CPU, JIT_R0);
-    jit_movi(DR_T3, (jit_word_t)(uintptr_t)&I386::DynarecFits);
+    jit_movi(DR_T4, (jit_word_t)(uintptr_t)&I386::DynarecFits);
     jit_prepare();
     jit_pushargr(DR_CPU);
     jit_pushargr(JIT_R2);
-    jit_finishr(DR_T3);
+    jit_finishr(DR_T4);
     jit_retval(JIT_R1);
     jit_ldxi(JIT_R0, DR_CPU, Offset(&m_cpu->m_dynarec_spill));
     jit_node_t* short_budget = jit_beqi(JIT_R1, 0);
-    jit_muli(JIT_R2, DR_T4, (jit_word_t)sizeof(I386::DynarecBlock));
-    jit_movi(DR_T3, (jit_word_t)(uintptr_t)m_cpu->m_dynarec_blocks);
-    jit_addr(JIT_R2, JIT_R2, DR_T3);
-    jit_patch_at(jit_jmpi(), enter);
+    jit_ldxi(JIT_R2, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, code));
+    jit_jmpr(JIT_R2);
 
     jit_patch(unlinked);
-    jit_patch(dead);
     jit_patch(stale);
     jit_patch(short_budget);
     jit_movi(JIT_R1, 0);

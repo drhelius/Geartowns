@@ -908,6 +908,20 @@ private:
         u32 lines;
     };
 
+    struct DynarecLink
+    {
+        const u8* code;
+        u32 fit;
+        u32 block;
+        u32 epoch;
+    };
+
+    struct DynarecIncoming
+    {
+        u32 from;
+        u32 next;
+    };
+
     // Blocks are found by the host address of their first byte, their EIP and a key with the decoding state they
     // assume in the low byte and the CS limit they were decoded for above it
     // Translated blocks are listed in their RAM page, the others are only counted until they get hot
@@ -933,7 +947,8 @@ private:
         u32 page_next;
         u32 call_eip;
         u32 call_next_eip;
-        u32 link[2];
+        DynarecLink link[2];
+        u32 incoming;
         u32 first_pairing;
         u8 first_named;
         const u8* code;
@@ -1030,6 +1045,7 @@ private:
     bool VerifyDynarecBlock(DynarecBlock& block);
     void AddDynarecPageBlock(u32 index);
     void LinkDynarecBlock(u32 from, u8 slot, u32 to);
+    void ClearDynarecLinks();
     void RemoveDynarecBlock(u32 index);
     void InvalidateDynarecCode(u32 offset, u32 size, bool changed);
     void EvictDynarecPage(u32 page);
@@ -1711,6 +1727,8 @@ private:
     DynarecBusRun* m_dynarec_bus_runs;
     u32 m_dynarec_bus_runs_used;
     DynarecCheck* m_dynarec_checks;
+    DynarecIncoming* m_dynarec_incoming;
+    u32 m_dynarec_incoming_used;
     DynarecSite* m_dynarec_sites;
     u32 m_dynarec_sites_used;
     u16* m_dynarec_lives;

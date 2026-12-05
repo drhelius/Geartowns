@@ -227,6 +227,8 @@ I386::I386()
     m_dynarec_leave_clocks = 0;
     InitPointer(m_dynarec_checks);
     m_dynarec_checks_used = 0;
+    InitPointer(m_dynarec_incoming);
+    m_dynarec_incoming_used = 0;
     InitPointer(m_dynarec_page_blocks);
     InitPointer(m_dynarec_page_granules);
     InitPointer(m_dynarec_page_heat);
@@ -284,6 +286,7 @@ I386::~I386()
     SafeDeleteArray(m_dynarec_sites);
     SafeDeleteArray(m_dynarec_lives);
     SafeDeleteArray(m_dynarec_checks);
+    SafeDeleteArray(m_dynarec_incoming);
     SafeDeleteArray(m_dynarec_page_blocks);
     SafeDeleteArray(m_dynarec_page_granules);
     SafeDeleteArray(m_dynarec_page_heat);

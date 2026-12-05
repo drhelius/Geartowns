@@ -1777,6 +1777,7 @@ private:
     u32 m_dynarec_invalidations;
     u32 m_dynarec_frame_compiles;
     u32 m_dynarec_frame_limit;
+    u32 m_dynarec_pressure;
     u64 m_dynarec_cool_clocks;
     u32 m_dynarec_current;
     u32 m_dynarec_steps;

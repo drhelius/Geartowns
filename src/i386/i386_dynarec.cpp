@@ -53,6 +53,9 @@ static const u32 k_dynarec_incoming = GT_DYNAREC_MAX_BLOCKS * 4;
 static const u32 k_dynarec_default_threshold = 8;
 static const u32 k_dynarec_default_block_limit = 64;
 static const u32 k_dynarec_frame_compiles = 500;
+static const u32 k_dynarec_pressure_compiles = 100;
+static const u32 k_dynarec_pressure_frames = 64;
+static const u32 k_dynarec_pressure_threshold = 32;
 
 // A RAM page whose code keeps being rewritten, or whose data is written very often through its checked path, runs in
 // the interpreter for k_dynarec_cool_periods cooling periods, which gives it its fast writes back
@@ -168,7 +171,10 @@ bool I386::IsDynarecEnabled() const
 void I386::BeginDynarecFrame()
 {
     m_dynarec_frame_compiles = 0;
-    m_dynarec_frame_limit = k_dynarec_frame_compiles;
+    m_dynarec_frame_limit = m_dynarec_pressure != 0 ? k_dynarec_pressure_compiles : k_dynarec_frame_compiles;
+
+    if (m_dynarec_pressure != 0)
+        m_dynarec_pressure--;
 }
 
 void I386::GetDynarecInfo(I386_Dynarec_Info& info) const
@@ -543,7 +549,10 @@ INLINE I386::DynarecBlock* I386::FindDynarecBlock(u8 entry, bool fetch)
             return NULL;
 
         if (m_dynarec_block_count == GT_DYNAREC_MAX_BLOCKS)
+        {
             FlushDynarec();
+            m_dynarec_pressure = k_dynarec_pressure_frames;
+        }
 
         u32 hash = HashDynarecKey(host, eip);
         index = m_dynarec_block_count++;
@@ -571,7 +580,8 @@ INLINE I386::DynarecBlock* I386::FindDynarecBlock(u8 entry, bool fetch)
     {
         // Code loaded in bursts compiles over several frames, the blocks over a frame's budget wait in the interpreter
         if (block.state == k_dynarec_counting && entry != k_dynarec_entry_none &&
-            (++block.hits >= m_dynarec_threshold || entry == k_dynarec_entry_hot) &&
+            (++block.hits >= (m_dynarec_pressure != 0 ? k_dynarec_pressure_threshold : m_dynarec_threshold) ||
+            entry == k_dynarec_entry_hot) &&
             m_dynarec_frame_compiles < m_dynarec_frame_limit)
             CompileDynarecBlock(block, m_code_window_size - offset);
 
@@ -649,6 +659,7 @@ NO_INLINE void I386::CompileDynarecBlock(DynarecBlock& block, u32 available)
         m_dynarec_checks_used + k_dynarec_max_checks > k_dynarec_checks)
     {
         FlushDynarec();
+        m_dynarec_pressure = k_dynarec_pressure_frames;
         return;
     }
 

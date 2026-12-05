@@ -1558,10 +1558,13 @@ bool DynarecEmitter::GetTargetComponents(u32 target, u32& components)
 
     u32 start = MIN(m_block->watch_eip, target);
     u32 end = MAX(m_block->watch_eip + m_block->watch_length, target + count);
+    u32 watch_end = m_block->watch_eip + m_block->watch_length;
 
-    // Live bytes in the target could change its components under the block: such a target is counted when the transfer
-    // runs
-    if (truncated || end - start > k_dynarec_max_watch || HasLiveBytes(target, count))
+    // Live bytes in the target could change its components under the block, and live bytes the span adds to what it
+    // watches would remove it at every rewrite: such a target is counted when the transfer runs
+    if (truncated || end - start > k_dynarec_max_watch || HasLiveBytes(target, count) ||
+        (start < m_block->watch_eip && HasLiveBytes(start, m_block->watch_eip - start)) ||
+        (end > watch_end && HasLiveBytes(watch_end, end - watch_end)))
         return false;
 
     components = counted;

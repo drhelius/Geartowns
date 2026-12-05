@@ -53,6 +53,8 @@ static const int k_dynarec_max_instructions = 64;
 static const u32 k_dynarec_max_bytes = 256;
 static const u32 k_dynarec_max_clocks = 0xF000;
 static const u32 k_dynarec_max_watch = 512;
+// The live entries an instruction can add: an immediate, a ModR/M, a displacement and four guarded runs
+static const u32 k_dynarec_instruction_lives = 7;
 static const int k_dynarec_frame = 64;
 
 // Conditional branches reach only 4 KiB on RISC-V and 32 KiB on PowerPC, so each fallback follows its instruction
@@ -165,7 +167,7 @@ bool DynarecEmitter::Compile(I386::DynarecBlock& block, u32 available, u32 instr
 
     const Instruction& first = m_instructions[0];
     block.shadow_entry = first.kind != DYNAREC_NATIVE ? k_dynarec_shadow_keep :
-        !first.memory ? k_dynarec_shadow_count : k_dynarec_shadow_none;
+        !first.memory && first.guard_count == 0 ? k_dynarec_shadow_count : k_dynarec_shadow_none;
     block.first_pairing = m_i586 ? I386::Get586Pairing(first.context,
         I386::Count486Prefixes(first.host, first.context.next_eip - first.context.start_eip)) : 0;
     block.first_named = m_i586 ? (u8)I386::Get586Named(first.context) : 0;
@@ -271,7 +273,8 @@ bool DynarecEmitter::Decode(u32 available, u32 instruction_limit)
     block.call_eip = 0;
     block.call_next_eip = 0;
 
-    while (m_count < limit && position < available && position < k_dynarec_max_bytes)
+    while (m_count < limit && position < available && position < k_dynarec_max_bytes &&
+        block.live_count + k_dynarec_instruction_lives <= k_dynarec_max_lives)
     {
         Instruction& instruction = m_instructions[m_count];
         u32 eip = block.eip + position;
@@ -323,6 +326,7 @@ bool DynarecEmitter::Decode(u32 available, u32 instruction_limit)
 #endif
 
         SetLiveOperands(instruction);
+        SetGuard(instruction);
         instruction.before = clocks;
         instruction.extra_before = extra;
         clocks += instruction.clocks;
@@ -436,6 +440,118 @@ void DynarecEmitter::SetLiveOperands(Instruction& instruction)
         instruction.live_operands |= k_live_displacement;
         AddLiveOperand(displacement, instruction.displacement_size);
     }
+}
+
+// Live bytes that no operand reads when the instruction runs, up to four runs of them: the block compares them with
+// the bytes it compiled before the instruction, which makes their rewrites safe. Others stay constant bytes
+void DynarecEmitter::SetGuard(Instruction& instruction)
+{
+    const u8* bytes = instruction.host;
+    const u8* ram = m_cpu->m_dynarec_ram;
+    u32 length = instruction.context.next_eip - instruction.context.start_eip;
+
+    instruction.guard_count = 0;
+
+    if (bytes < ram || bytes >= ram + ((size_t)m_cpu->m_dynarec_page_count << 12))
+        return;
+
+    u32 page = (u32)((bytes - ram) >> 12);
+    u32 offset = (u32)(bytes - ram) & 0xFFF;
+    u32 modrm = instruction.displacement_position - 1;
+    u32 displacement_end = instruction.displacement_position + instruction.displacement_size;
+    bool helper = instruction.kind != DYNAREC_NATIVE;
+    int run = -1;
+
+    if (offset + length > 0x1000 || !m_cpu->FindDynarecLive(page, offset, length))
+        return;
+
+    for (u32 i = 0; i < length; i++)
+    {
+        bool operand = false;
+
+        if (i >= instruction.displacement_position && i < displacement_end)
+            operand = helper || (instruction.live_operands & k_live_displacement) != 0;
+        else if (i >= instruction.immediate_position && instruction.immediate_size != 0)
+            operand = helper || (instruction.live_operands & k_live_immediate) != 0;
+        else if (i == modrm && instruction.live_register)
+            operand = true;
+
+        bool guard = !operand && m_cpu->FindDynarecLive(page, offset + i, 1);
+
+        if (guard && run >= 0 && instruction.guard_first[run] + instruction.guard_length[run] == i)
+            instruction.guard_length[run]++;
+        else if (guard && instruction.guard_count < 4)
+        {
+            run = instruction.guard_count++;
+            instruction.guard_first[run] = (u8)i;
+            instruction.guard_length[run] = 1;
+        }
+        else
+            run = -1;
+    }
+
+    for (int k = 0; k < instruction.guard_count; k++)
+        AddLiveOperand(offset + instruction.guard_first[k], instruction.guard_length[k]);
+}
+
+void DynarecEmitter::EmitGuard(Instruction& instruction)
+{
+    instruction.guard = jit_forward();
+
+    for (int k = 0; k < instruction.guard_count; k++)
+    {
+        u32 first = instruction.guard_first[k];
+        u32 end = first + instruction.guard_length[k];
+
+        while (first < end)
+        {
+            u32 size = end - first >= 4 ? 4 : end - first >= 2 ? 2 : 1;
+            u32 value = 0;
+
+            for (u32 i = 0; i < size; i++)
+                value |= (u32)instruction.host[first + i] << (i * 8);
+
+            jit_movi(DR_T0, (jit_word_t)(uintptr_t)(instruction.host + first));
+            LoadHost(DR_T0, DR_T0, size * 8);
+            jit_patch_at(jit_bnei(DR_T0, (jit_word_t)value), instruction.guard);
+            first += size;
+        }
+    }
+}
+
+// The bytes changed since the block was compiled. The block stays, as patched code often comes back, and leaves before
+// the instruction for a block compiled from the bytes there now. That block runs its own first instruction in the
+// interpreter when it finds it changed too
+void DynarecEmitter::EmitGuardFail(Instruction& instruction, int index)
+{
+    jit_link(instruction.guard);
+    EmitMaterialize(index);
+    StoreEIP(instruction.context.start_eip);
+    m_exit_weight = instruction.weight_before;
+
+    if (index == 0 && (m_block->key & k_dynarec_key_alternate) != 0)
+    {
+        CallStep(NULL, 0, instruction.before, GetSettleRun(instruction), NULL, instruction.weight_before, instruction,
+            true);
+        Exit(1, instruction.before, k_dynarec_exit_end);
+        return;
+    }
+
+    // After a helper the interpreter's 486 and Pentium state stands
+    const Instruction* previous = index > 0 ? &m_instructions[index - 1] : NULL;
+    bool native = IsValidPointer(previous) && previous->kind == DYNAREC_NATIVE;
+    u32 lines = m_bus_line_count;
+
+    jit_movi(DR_T0, 1);
+    jit_stxi_c(Offset(&m_cpu->m_dynarec_alternate), DR_CPU, DR_T0);
+    jit_movi(DR_T0, (jit_word_t)instruction.context.start_eip);
+    jit_stxi_i(Offset(&m_cpu->m_dynarec_alternate_eip), DR_CPU, DR_T0);
+    m_exit_written = m_i486 && native ? previous->written : -1;
+    m_exit_pair = native ? previous->pair_after : 0;
+    m_bus_line_count = 0;
+    Exit(index, instruction.before, k_dynarec_exit_end, m_timed && native ? &previous->bus_after : NULL);
+    m_bus_line_count = lines;
+    m_exit_written = -1;
 }
 
 // An immediate in RAM with a byte a rewrite of the page touched
@@ -569,7 +685,8 @@ void DynarecEmitter::ComputeLiveness()
         }
         else
         {
-            live_all = instruction.memory ? k_flags_all : (u16)((live_all & ~instruction.defs) | instruction.uses);
+            live_all = instruction.memory || instruction.guard_count != 0 ? k_flags_all :
+                (u16)((live_all & ~instruction.defs) | instruction.uses);
             live_hot = (u16)((live_hot & ~instruction.defs) | instruction.uses);
         }
     }
@@ -758,6 +875,8 @@ void DynarecEmitter::Classify(Instruction& instruction)
     InitPointer(instruction.settle);
     InitPointer(instruction.after);
     InitPointer(instruction.site);
+    InitPointer(instruction.guard);
+    instruction.guard_count = 0;
 
     if (c.lock)
         return;
@@ -1440,7 +1559,9 @@ bool DynarecEmitter::GetTargetComponents(u32 target, u32& components)
     u32 start = MIN(m_block->watch_eip, target);
     u32 end = MAX(m_block->watch_eip + m_block->watch_length, target + count);
 
-    if (truncated || end - start > k_dynarec_max_watch)
+    // Live bytes in the target could change its components under the block: such a target is counted when the transfer
+    // runs
+    if (truncated || end - start > k_dynarec_max_watch || HasLiveBytes(target, count))
         return false;
 
     components = counted;
@@ -1448,6 +1569,36 @@ bool DynarecEmitter::GetTargetComponents(u32 target, u32& components)
     m_block->watch_length = (u16)(end - start);
     m_block->eip_limit = MAX(m_block->eip_limit, target + count - 1);
     return true;
+}
+
+// Whether the bytes hold a byte the page saw rewritten or a byte of an operand the block reads live, which covers all
+// of the operand
+bool DynarecEmitter::HasLiveBytes(u32 eip, u32 length) const
+{
+    const u8* ram = m_cpu->m_dynarec_ram;
+    const u8* host = m_cpu->m_code_window + (eip - m_cpu->m_code_window_eip);
+
+    if (host < ram || host >= ram + ((size_t)m_cpu->m_dynarec_page_count << 12))
+        return false;
+
+    u32 first = (u32)(host - ram) & 0xFFF;
+    u32 last = first + length - 1;
+
+    if (m_cpu->FindDynarecLive((u32)((host - ram) >> 12), first, length))
+        return true;
+
+    for (u32 i = 0; i < m_block->live_count; i++)
+    {
+        u16 live = m_cpu->m_dynarec_lives[m_block->live + i];
+        u32 live_first = live & 0xFFF;
+        u32 live_last = (live & k_dynarec_live_register) == k_dynarec_live_register ? live_first :
+            live_first + (live >> 12);
+
+        if (live_first <= last && first <= live_last)
+            return true;
+    }
+
+    return false;
 }
 
 u16 DynarecEmitter::GetConditionFlags(int condition) const
@@ -2237,6 +2388,18 @@ void DynarecEmitter::EmitBlock()
         if (k_dynarec_near_fallbacks || m_cold_count > k_dynarec_cold_paths - k_dynarec_cold_margin)
             EmitColdPaths(true);
 
+        if (instruction.guard_count != 0)
+        {
+            EmitGuard(instruction);
+
+            if (k_dynarec_near_fallbacks)
+            {
+                jit_node_t* pass = jit_jmpi();
+                EmitGuardFail(instruction, i);
+                jit_patch(pass);
+            }
+        }
+
         if (instruction.kind == DYNAREC_NATIVE)
         {
             // The instruction after one that can start a shadow counts it down once it completes, unless it starts
@@ -2336,6 +2499,9 @@ void DynarecEmitter::EmitBlock()
 
         if (IsValidPointer(instruction.fallback) && !k_dynarec_near_fallbacks)
             EmitFallback(instruction, i, last);
+
+        if (IsValidPointer(instruction.guard) && !k_dynarec_near_fallbacks)
+            EmitGuardFail(instruction, i);
     }
 
     EmitColdPaths(false);
@@ -2584,7 +2750,9 @@ void DynarecEmitter::ExitTo(u32 target, int steps, u32 clocks, int slot, const B
         jit_pushargi((jit_word_t)(uintptr_t)m_block);
         jit_finishr(DR_T3);
         jit_retval(JIT_R0);
-        jit_patch_at(jit_bnei(JIT_R0, 0), m_block_start);
+        jit_node_t* short_budget = jit_beqi(JIT_R0, 0);
+        jit_patch_at(jit_jmpi(), m_block_start);
+        jit_patch(short_budget);
     }
 
     u32 weight = m_exit_weight;
@@ -2665,7 +2833,8 @@ void DynarecEmitter::StoreEIP(u32 eip)
 
 // Helpers are reached through a register, so the code runs from any executable view
 void DynarecEmitter::CallStep(const I386::DynarecCheck* check, u32 native_clocks, u32 before,
-    const I386::DynarecBusRun* settle, const I386::DynarecBusRun* revert, u32 memory, const Instruction& instruction)
+    const I386::DynarecBusRun* settle, const I386::DynarecBusRun* revert, u32 memory, const Instruction& instruction,
+    bool unknown)
 {
     jit_movi(DR_T3, m_cpu->m_i486_timing ? (jit_word_t)(uintptr_t)&I386::DynarecStep<true> :
         (jit_word_t)(uintptr_t)&I386::DynarecStep<false>);
@@ -2677,8 +2846,8 @@ void DynarecEmitter::CallStep(const I386::DynarecCheck* check, u32 native_clocks
     jit_pushargi((jit_word_t)(uintptr_t)settle);
     jit_pushargi((jit_word_t)(uintptr_t)revert);
     jit_pushargi((jit_word_t)memory);
-    jit_pushargi((jit_word_t)(m_i586 ? instruction.static_pairing : k_i586_unknown));
-    jit_pushargi((jit_word_t)(m_i586 ? instruction.static_packed : 0));
+    jit_pushargi((jit_word_t)(m_i586 && !unknown ? instruction.static_pairing : k_i586_unknown));
+    jit_pushargi((jit_word_t)(m_i586 && !unknown ? instruction.static_packed : 0));
     jit_finishr(DR_T3);
     jit_retval(JIT_R0);
 }

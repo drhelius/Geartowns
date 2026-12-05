@@ -759,6 +759,7 @@ private:
         u8 iteration_clocks;
         bool repeated;
         bool executed;
+        bool copy;
         u32 source_offset;
         u32 destination_offset;
     };
@@ -1039,6 +1040,7 @@ private:
     void AddDynarecConflicts(u32 page, const DynarecBlock& block);
     void AddDynarecLive(u32 page, u32 first, u32 length);
     bool FindDynarecLive(u32 page, u32 first, u32 length) const;
+    bool IsDynarecLive(u32 page, u32 first, u32 last) const;
     void CoolDynarecPages();
     void CheckDynarecMemory();
     static void DynarecCodeWrite(void* context, u32 offset, u32 size, bool changed);
@@ -1495,6 +1497,7 @@ private:
     bool OPCodes_MOVS(int width, int source_segment, u32 source_offset, u32 destination_offset);
     bool OPCodes_CMPS(int width, int source_segment, u32 source_offset, u32 destination_offset);
     bool OPCodes_STOS(int width, u32 destination_offset);
+    bool WriteStringElement(int width, u32 destination_offset, u32 value);
     bool OPCodes_LODS(int width, int source_segment, u32 source_offset);
     bool OPCodes_SCAS(int width, u32 destination_offset);
 
@@ -1745,6 +1748,8 @@ private:
     u32 m_dynarec_link_window;
     bool m_dynarec_dirty;
     bool m_dynarec_keep_entry;
+    u8 m_dynarec_alternate;
+    u32 m_dynarec_alternate_eip;
     bool m_dynarec_interrupt_pending;
     u32 m_dynarec_clocks;
     u32 m_dynarec_remaining;
@@ -1912,6 +1917,7 @@ static const u32 k_i586_pv = 3;
 static const u32 k_i586_unknown = 0xFFFFFFFFU;
 static const u32 k_i586_checked = 0xFFFFFFFEU;
 static const u16 k_dynarec_live_register = 0xF000;
+static const u32 k_dynarec_max_lives = 128;
 static const u8 k_i386_tlb_user = 0x02;
 static const u8 k_i386_tlb_writable = 0x04;
 static const u8 k_i386_tlb_dirty = 0x08;

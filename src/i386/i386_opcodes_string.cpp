@@ -23,6 +23,17 @@
 #include "i386_opcodes_inline.h"
 #include "../system/io.h"
 
+// A repeated string instruction with more than four bytes to go copies: its writes over code load code, they don't
+// patch it
+INLINE bool I386::WriteStringElement(int width, u32 destination_offset, u32 value)
+{
+    m_string.copy = m_string.repeated &&
+        (u64)GetRegister(I386_REG_ECX, m_string.address_width) * ((u32)width >> 3) > 4;
+    bool ok = WriteMemory(I386_SEGMENT_ES, destination_offset, width, value, *m_bus_context);
+    m_string.copy = false;
+    return ok;
+}
+
 INLINE bool I386::OPCodes_INS(int width, u32 destination_offset)
 {
     u16 port = m_state.registers[I386_REG_EDX].low;
@@ -45,7 +56,7 @@ INLINE bool I386::OPCodes_INS(int width, u32 destination_offset)
     if (unlikely(m_debugger_io_checks))
         RecordDebuggerIO(port, value, (u32)width >> 3, false);
 
-    bool ok = WriteMemory(I386_SEGMENT_ES, destination_offset, width, value, *m_bus_context);
+    bool ok = WriteStringElement(width, destination_offset, value);
 #if defined(GT_IO_ENDS_BATCH)
     m_bus_context->end_batch = true;
 #endif
@@ -85,7 +96,7 @@ INLINE bool I386::OPCodes_MOVS(int width, int source_segment, u32 source_offset,
     if (!ReadMemory(source_segment, source_offset, width, *m_bus_context, value))
         return false;
 
-    return WriteMemory(I386_SEGMENT_ES, destination_offset, width, value, *m_bus_context);
+    return WriteStringElement(width, destination_offset, value);
 }
 
 INLINE bool I386::OPCodes_CMPS(int width, int source_segment, u32 source_offset, u32 destination_offset)
@@ -105,7 +116,7 @@ INLINE bool I386::OPCodes_CMPS(int width, int source_segment, u32 source_offset,
 
 INLINE bool I386::OPCodes_STOS(int width, u32 destination_offset)
 {
-    return WriteMemory(I386_SEGMENT_ES, destination_offset, width, GetRegister(I386_REG_EAX, width), *m_bus_context);
+    return WriteStringElement(width, destination_offset, GetRegister(I386_REG_EAX, width));
 }
 
 INLINE bool I386::OPCodes_LODS(int width, int source_segment, u32 source_offset)
@@ -316,6 +327,7 @@ INLINE u32 I386::RunRepeatAccesses(const u8* input, u8* output, u32 source, u32 
     u32 value = m_state.registers[I386_REG_EAX].value;
     u32 start_cycles = m_io_start_cycles;
     u32 generation = m_memory->GetMapGeneration();
+    u32 count = GetRegister(I386_REG_ECX, m_state.repeat.address_size * 8);
 
     for (u32 i = 0; i < elements; i++)
     {
@@ -327,7 +339,11 @@ INLINE u32 I386::RunRepeatAccesses(const u8* input, u8* output, u32 source, u32 
         if (IsValidPointer(output))
             StoreHost(output + offset, value, width);
         else
+        {
+            m_string.copy = (u64)(count - i) * size > 4;
             WritePhysical(destination + (u32)offset, value, size, context);
+            m_string.copy = false;
+        }
 
         if (unlikely(context.end_batch || generation != m_memory->GetMapGeneration()))
             return i + 1;

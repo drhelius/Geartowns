@@ -47,8 +47,6 @@ static const u32 k_dynarec_max_bus_runs = 128;
 static const u32 k_dynarec_sites = GT_DYNAREC_MAX_BLOCKS * 2;
 static const u32 k_dynarec_max_sites = 64;
 static const u32 k_dynarec_lives = GT_DYNAREC_MAX_BLOCKS * 2;
-// An immediate and a displacement per instruction of the longest block
-static const u32 k_dynarec_max_lives = 128;
 static const u32 k_dynarec_checks = GT_DYNAREC_MAX_BLOCKS * 4;
 static const u32 k_dynarec_max_checks = 64;
 static const u32 k_dynarec_default_threshold = 8;
@@ -67,7 +65,8 @@ static const u64 k_dynarec_cool_period_clocks = 1 << 20;
 
 // A page whose code a small write rewrote gets a map from a pool: a bit per rewritten byte (live), then a bit per live
 // byte that a block of the page compiled as a constant (conflict). Blocks compiled over live bytes read those operands
-// at run time, so later rewrites keep the blocks. A page that finds the pool full gets no live operands
+// at run time or check the other bytes before their instruction, so later rewrites keep the blocks. A page that finds
+// the pool full gets no live bytes
 static const u32 k_dynarec_live_maps = 256;
 static const u32 k_dynarec_live_words = 64;
 static const u16 k_dynarec_live_none = 0xFFFF;
@@ -82,6 +81,17 @@ INLINE static u32 HashDynarecKey(const u8* host, u32 eip)
 {
     u32 value = (u32)(uintptr_t)host ^ (eip * 0x9E3779B1U);
     return (value ^ (value >> 15)) & (GT_DYNAREC_MAX_BLOCKS - 1);
+}
+
+INLINE static u64 GetDynarecAlternateKey(const u8* host, u32 available)
+{
+    u32 count = MIN(available, 4U);
+    u32 bytes = 0;
+
+    for (u32 i = 0; i < count; i++)
+        bytes |= (u32)host[i] << (i * 8);
+
+    return k_dynarec_key_alternate | ((u64)(((bytes ^ count) * 0x9E3779B1U) >> 9) << 40);
 }
 
 void I386::EnableDynarec(bool enable)
@@ -362,6 +372,11 @@ I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& contex
                     TrackReturn(true);
 #endif
 
+                // A block that left before its first instruction, whose bytes changed, ran nothing that could end the
+                // batch: the block for the bytes there now runs next
+                if (unlikely(m_dynarec_steps == 0))
+                    continue;
+
                 if (unlikely(m_step.end_batch || context.end_batch || m_state.halted || m_state.shutdown))
                 {
                     if (m_step.exception)
@@ -476,6 +491,16 @@ INLINE I386::DynarecBlock* I386::FindDynarecBlock(u8 entry, bool fetch)
         (m_default_size == 4 ? k_dynarec_key_default32 : 0) |
         ((m_state.cr0 & 0x80000000U) != 0 ? k_dynarec_key_paging : 0) | (m_stack32 ? k_dynarec_key_stack32 : 0) |
         (m_low_limit_segments != 0 ? k_dynarec_key_low_limits : 0) | (u8)(m_state.execution_mode << 3);
+
+    // A block left here because bytes it checked changed: the block for the bytes there now
+    if (unlikely(m_dynarec_alternate != 0))
+    {
+        m_dynarec_alternate = 0;
+
+        if (eip == m_dynarec_alternate_eip)
+            key |= GetDynarecAlternateKey(host, m_code_window_size - offset);
+    }
+
     u32 index = LookupDynarecBlock(host, eip, key);
 
     if (index == k_dynarec_none)
@@ -802,12 +827,19 @@ void I386::InvalidateDynarecCode(u32 offset, u32 size, bool changed)
             UpdateDynarecConflicts(page);
 
         // A small rewrite may be an operand, which the next compile takes as live. One that blocks kept because they
-        // read it live is one, which makes its next write safe
-        if ((removed || live) && last - first < 4)
-            AddDynarecLive(page, first, last - first + 1);
+        // read it live is one, which makes its next write safe. A repeated string instruction copies code instead
+        bool learned = false;
 
-        // Only rewritten code heats a page, data next to code in its granules doesn't
-        if (removed && ++m_dynarec_page_heat[page] >= k_dynarec_hot_rewrites)
+        if ((removed || live) && last - first < 4 && !m_string.copy)
+        {
+            learned = !IsDynarecLive(page, first, last);
+            AddDynarecLive(page, first, last - first + 1);
+            learned = learned && IsDynarecLive(page, first, last);
+        }
+
+        // Only rewritten code heats a page, data next to code in its granules doesn't, nor a rewrite that made its
+        // bytes live
+        if (removed && !learned && ++m_dynarec_page_heat[page] >= k_dynarec_hot_rewrites)
             EvictDynarecPage(page);
         else if (m_dynarec_page_blocks[page] == k_dynarec_none)
             m_memory->SetCodePage(page, false);
@@ -937,6 +969,24 @@ bool I386::FindDynarecLive(u32 page, u32 first, u32 length) const
     }
 
     return false;
+}
+
+bool I386::IsDynarecLive(u32 page, u32 first, u32 last) const
+{
+    u16 map = m_dynarec_page_live[page];
+
+    if (map == k_dynarec_live_none)
+        return false;
+
+    const u64* live = &m_dynarec_live_maps[map * 2 * k_dynarec_live_words];
+
+    for (u32 i = first; i <= last; i++)
+    {
+        if ((live[i >> 6] & (1ULL << (i & 63))) == 0)
+            return false;
+    }
+
+    return true;
 }
 
 void I386::EvictDynarecPage(u32 page)

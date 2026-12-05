@@ -31,6 +31,8 @@ static const u8 k_dynarec_key_default32 = 0x01;
 static const u8 k_dynarec_key_paging = 0x02;
 static const u8 k_dynarec_key_stack32 = 0x04;
 static const u8 k_dynarec_key_low_limits = 0x80;
+// Above the CS limit: a block compiled again where a check of its bytes failed, and a hash of the bytes there
+static const u64 k_dynarec_key_alternate = 0x8000000000000000ULL;
 
 // Blocks leave to the dispatcher with these flags: the m clocks of a transfer to count, a return for the debugger
 // call stack, an exit at the natural end of the block and a static exit the dispatcher can link
@@ -147,6 +149,10 @@ private:
         u32 static_pairing;
         u32 static_packed;
         bool live_register;
+        jit_node* guard;
+        u8 guard_count;
+        u8 guard_first[4];
+        u8 guard_length[4];
     };
 
     bool Decode(u32 available, u32 instruction_limit);
@@ -217,7 +223,8 @@ private:
     void ExitTo(u32 target, int steps, u32 clocks, int slot, const BusRun* run);
     void StoreEIP(u32 eip);
     void CallStep(const I386::DynarecCheck* check, u32 native_clocks, u32 before,
-        const I386::DynarecBusRun* settle, const I386::DynarecBusRun* revert, u32 memory, const Instruction& instruction);
+        const I386::DynarecBusRun* settle, const I386::DynarecBusRun* revert, u32 memory, const Instruction& instruction,
+        bool unknown = false);
     const I386::DynarecBusRun* AddBusRun(const BusRun& run);
     intptr_t Offset(const void* member) const;
     intptr_t RegisterOffset(int index, int width) const;
@@ -231,6 +238,10 @@ private:
     void EmitImmediate(int r, const Instruction& instruction, u32 value, int width, bool sign);
     void SetLiveRegister(Instruction& instruction);
     void SetLiveOperands(Instruction& instruction);
+    void SetGuard(Instruction& instruction);
+    void EmitGuard(Instruction& instruction);
+    void EmitGuardFail(Instruction& instruction, int index);
+    bool HasLiveBytes(u32 eip, u32 length) const;
     void AddLiveOperand(u32 first, u32 length);
     void GetOperandBytes(Instruction& instruction, const u8* bytes) const;
     bool CanLiveImmediate(const Instruction& instruction) const;

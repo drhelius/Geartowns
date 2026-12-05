@@ -210,6 +210,7 @@ I386::I386()
     InitPointer(m_dynarec_entry);
     InitPointer(m_dynarec_exit);
     InitPointer(m_dynarec_link);
+    InitPointer(m_dynarec_page_link);
     m_dynarec_code_start = 0;
     m_dynarec_code_used = 0;
     InitPointer(m_dynarec_blocks);
@@ -259,6 +260,7 @@ I386::I386()
     m_dynarec_steps = 0;
     m_dynarec_link_block = 0xFFFFFFFFU;
     m_dynarec_link_slot = 0;
+    m_dynarec_link_flags = 0;
     m_dynarec_link_window = 0;
     m_dynarec_dirty = false;
     m_dynarec_keep_entry = false;

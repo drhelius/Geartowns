@@ -137,9 +137,11 @@ void I386::EnableDynarec(bool enable)
     u32 size = 0;
     u32 exit_offset = 0;
     u32 link_offset = 0;
+    u32 page_offset = 0;
 
     m_dynarec_memory->BeginWrite();
-    bool emitted = emitter.EmitEntry(m_dynarec_memory->GetWriteView(), k_dynarec_block_code, size, exit_offset, link_offset);
+    bool emitted = emitter.EmitEntry(m_dynarec_memory->GetWriteView(), k_dynarec_block_code, size, exit_offset, link_offset,
+        page_offset);
     m_dynarec_memory->EndWrite(0, size);
 
     if (!emitted)
@@ -153,6 +155,7 @@ void I386::EnableDynarec(bool enable)
     m_dynarec_entry = (DynarecEntry)(void*)m_dynarec_memory->GetExecuteView();
     m_dynarec_exit = m_dynarec_memory->GetExecuteView() + exit_offset;
     m_dynarec_link = m_dynarec_memory->GetExecuteView() + link_offset;
+    m_dynarec_page_link = m_dynarec_memory->GetExecuteView() + page_offset;
     m_dynarec_code_start = (size + 15) & ~15U;
     FlushDynarec();
 }
@@ -335,9 +338,12 @@ I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& contex
             u32 link = m_dynarec_link_block;
             m_dynarec_link_block = k_dynarec_none;
 
-            // A static exit of the previous block that led here in the same code window becomes a direct jump
-            if (link != k_dynarec_none && IsValidPointer(block) && m_code_window_eip == m_dynarec_link_window)
-                LinkDynarecBlock(link, m_dynarec_link_slot, (u32)(block - m_dynarec_blocks));
+            // The exit of the previous block that led here becomes a jump, into another code window only without
+            // paging, through the stub that checks and opens the window
+            if (link != k_dynarec_none && IsValidPointer(block) &&
+                (m_code_window_eip == m_dynarec_link_window || (m_state.cr0 & 0x80000000U) == 0))
+                LinkDynarecBlock(link, m_dynarec_link_slot, (u32)(block - m_dynarec_blocks), m_dynarec_link_flags,
+                    m_code_window_eip != m_dynarec_link_window);
 
             if (IsValidPointer(block) && FitsDynarecBlock<timing>(*block, clocks + context.wait_cycles, cycle_budget) &&
                 (likely(m_state.interrupt_shadow_steps == 0) || EnterDynarecShadow(*block)) &&
@@ -366,8 +372,9 @@ I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& contex
                 if ((exit & k_dynarec_exit_link) != 0)
                 {
                     m_dynarec_link_block = last;
-                    m_dynarec_link_slot = (exit & k_dynarec_exit_slot) != 0 ? 1 : 0;
+                    m_dynarec_link_slot = (exit & k_dynarec_exit_learned) != 0 ? 2 : (exit & k_dynarec_exit_slot) != 0 ? 1 : 0;
                     m_dynarec_link_window = m_code_window_eip;
+                    m_dynarec_link_flags = exit;
                 }
 
                 m_dynarec_current = k_dynarec_none;
@@ -548,6 +555,8 @@ INLINE I386::DynarecBlock* I386::FindDynarecBlock(u8 entry, bool fetch)
         block.link[0].block = k_dynarec_none;
         block.link[1].code = NULL;
         block.link[1].block = k_dynarec_none;
+        block.link[2].code = NULL;
+        block.link[2].block = k_dynarec_none;
         block.incoming = k_dynarec_none;
         block.hash_next = m_dynarec_hash[hash];
         m_dynarec_hash[hash] = index;
@@ -680,7 +689,7 @@ NO_INLINE void I386::CompileDynarecBlock(DynarecBlock& block, u32 available)
 }
 
 // Linked blocks share a code window and were compiled for the same CS limit
-void I386::LinkDynarecBlock(u32 from, u8 slot, u32 to)
+void I386::LinkDynarecBlock(u32 from, u8 slot, u32 to, u32 flags, bool page)
 {
     DynarecBlock& block = m_dynarec_blocks[from];
     DynarecBlock& next = m_dynarec_blocks[to];
@@ -696,15 +705,30 @@ void I386::LinkDynarecBlock(u32 from, u8 slot, u32 to)
             ClearDynarecLinks();
 
         DynarecIncoming& incoming = m_dynarec_incoming[m_dynarec_incoming_used];
-        incoming.from = (from << 1) | slot;
+        incoming.from = (from << 2) | slot;
         incoming.next = next.incoming;
         next.incoming = m_dynarec_incoming_used++;
     }
 
-    link.code = next.code;
+    if (page)
+    {
+        next.page_window = m_code_window;
+        next.page_window_eip = m_code_window_eip;
+        next.page_window_size = m_code_window_size;
+        next.page_cs_base = m_state.segments[I386_SEGMENT_CS].base;
+        next.page_generation = m_memory_generation;
+        next.page_bus_base = m_bus_code_base;
+        next.page_bus_cost = m_bus_code_cost;
+        next.page_bus_rate = m_bus_code_rate;
+        next.page_bus_dram = m_bus_code_dram;
+    }
+
+    link.code = page ? m_dynarec_page_link : next.code;
     link.fit = next.fit_clocks;
     link.block = to;
     link.epoch = next.epoch;
+    link.eip = next.eip;
+    link.flags = flags;
 }
 
 void I386::RemoveDynarecROMBlocks()
@@ -725,6 +749,8 @@ void I386::ClearDynarecLinks()
         block.link[0].block = k_dynarec_none;
         block.link[1].code = NULL;
         block.link[1].block = k_dynarec_none;
+        block.link[2].code = NULL;
+        block.link[2].block = k_dynarec_none;
         block.incoming = k_dynarec_none;
     }
 
@@ -818,7 +844,7 @@ void I386::RemoveDynarecBlock(u32 index)
     for (u32 i = block.incoming; i != k_dynarec_none; i = m_dynarec_incoming[i].next)
     {
         u32 from = m_dynarec_incoming[i].from;
-        DynarecLink& link = m_dynarec_blocks[from >> 1].link[from & 1];
+        DynarecLink& link = m_dynarec_blocks[from >> 2].link[from & 3];
 
         if (link.block == index)
         {
@@ -1281,6 +1307,11 @@ s32 I386::GetDynarecBusTime(const DynarecBusRun& run, u32 level) const
 }
 
 #if !defined(GT_DISABLE_DISASSEMBLER)
+void I386::DynarecReturn(I386* cpu)
+{
+    cpu->TrackReturn(true);
+}
+
 // The debugger call stack entry of a translated CALL
 void I386::DynarecCall(I386* cpu)
 {

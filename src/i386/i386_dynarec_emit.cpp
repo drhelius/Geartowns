@@ -94,6 +94,7 @@ enum Dynarec_Cold
     DYNAREC_COLD_LINE,
     DYNAREC_COLD_MISALIGNED,
     DYNAREC_COLD_LEAVE,
+    DYNAREC_COLD_UNLINKED,
     DYNAREC_COLD_LINK
 };
 
@@ -158,6 +159,8 @@ bool DynarecEmitter::Compile(I386::DynarecBlock& block, u32 available, u32 instr
     m_exit_pair = 0;
     m_exit_weight = 0;
     m_exit_written = -1;
+    m_window_eip = m_cpu->m_code_window_eip;
+    m_window_size = m_cpu->m_code_window_size;
 
     if (!Decode(available, instruction_limit))
         return false;
@@ -206,7 +209,8 @@ u32 DynarecEmitter::GetInstructionEIP(int index) const
 // The C callable entry of generated code. It saves the callee-saved registers once and jumps to a block, blocks jump
 // to each other in its frame and come back to its exit, which adds the steps and clocks the last block passes in R1
 // and R2 to the totals of the run and returns the exit flags in R0
-bool DynarecEmitter::EmitEntry(u8* code, u32 capacity, u32& code_size, u32& exit_offset, u32& link_offset)
+bool DynarecEmitter::EmitEntry(u8* code, u32 capacity, u32& code_size, u32& exit_offset, u32& link_offset,
+    u32& page_offset)
 {
     _jit = jit_new_state();
     jit_prolog();
@@ -234,6 +238,8 @@ bool DynarecEmitter::EmitEntry(u8* code, u32 capacity, u32& code_size, u32& exit
     jit_tramp(k_dynarec_frame);
     jit_node_t* link = jit_indirect();
     EmitLink(exit);
+    jit_node_t* page = jit_indirect();
+    EmitPageLink(exit);
 
     jit_realize();
     jit_set_data(NULL, 0, JIT_DISABLE_DATA | JIT_DISABLE_NOTE);
@@ -247,6 +253,7 @@ bool DynarecEmitter::EmitEntry(u8* code, u32 capacity, u32& code_size, u32& exit
         jit_get_code(&size);
         exit_offset = (u32)((u8*)jit_address(exit) - code);
         link_offset = (u32)((u8*)jit_address(link) - code);
+        page_offset = (u32)((u8*)jit_address(page) - code);
     }
 
     jit_clear_state();
@@ -2210,6 +2217,13 @@ void DynarecEmitter::EmitColdPath(const ColdPath& cold)
             m_leave_used = true;
             jit_patch_at(jit_jmpi(), m_leave);
             return;
+        case DYNAREC_COLD_UNLINKED:
+            jit_movi(JIT_R0, (jit_word_t)cold.value);
+            jit_movi(JIT_R1, 0);
+            jit_movi(JIT_R2, 0);
+            jit_movi(DR_T3, (jit_word_t)(uintptr_t)m_cpu->m_dynarec_exit);
+            jit_jmpr(DR_T3);
+            return;
         case DYNAREC_COLD_LINK:
             jit_movi(JIT_R0, (jit_word_t)cold.value);
             jit_movi(DR_T4, (jit_word_t)(uintptr_t)m_cpu->m_dynarec_link);
@@ -2500,7 +2514,7 @@ void DynarecEmitter::EmitBlock()
                 m_timed && end.kind == DYNAREC_NATIVE ? &end.bus_after : NULL);
         else
             ExitLinked(m_count, end.before + end.clocks, k_dynarec_exit_end, 0,
-                m_timed && end.kind == DYNAREC_NATIVE ? &end.bus_after : NULL);
+                m_timed && end.kind == DYNAREC_NATIVE ? &end.bus_after : NULL, end.context.next_eip);
 
         m_exit_written = -1;
     }
@@ -2656,13 +2670,10 @@ void DynarecEmitter::Exit(int steps, u32 clocks, u32 flags, const BusRun* run)
     jit_jmpr(DR_T3);
 }
 
-// A static exit to the block at the EIP just stored. Once the dispatcher links the slot, the exit goes straight into
-// that block while the slot's epoch is current and the slice budget covers the block's compiled bound
-void DynarecEmitter::ExitLinked(int steps, u32 clocks, u32 flags, int slot, const BusRun* run)
+void DynarecEmitter::EmitExitTotals(int steps, u32 clocks, const BusRun* run)
 {
     intptr_t step_total = Offset(&m_cpu->m_dynarec_steps);
     intptr_t clock_total = Offset(&m_cpu->m_dynarec_clocks);
-    u32 exit_flags = flags | k_dynarec_exit_link | (slot != 0 ? k_dynarec_exit_slot : 0);
 
     if (m_exit_written >= 0)
         Store486Written(m_exit_written);
@@ -2698,6 +2709,26 @@ void DynarecEmitter::ExitLinked(int steps, u32 clocks, u32 flags, int slot, cons
     }
 
     jit_stxi_i(clock_total, DR_CPU, DR_T1);
+}
+
+// A static exit to the block at the EIP just stored. Once the dispatcher links the slot, the exit goes straight into
+// that block while the slot's epoch is current and the slice budget covers the block's compiled bound. A target in
+// another page leaves for the dispatcher with paging on, which can't link it
+void DynarecEmitter::ExitLinked(int steps, u32 clocks, u32 flags, int slot, const BusRun* run, u32 target)
+{
+    u32 exit_flags = flags | k_dynarec_exit_link | (slot != 0 ? k_dynarec_exit_slot : 0);
+
+    EmitExitTotals(steps, clocks, run);
+
+    if (target - m_window_eip >= m_window_size && (m_key & k_dynarec_key_paging) != 0)
+    {
+        jit_movi(JIT_R0, (jit_word_t)flags);
+        jit_movi(JIT_R1, 0);
+        jit_movi(JIT_R2, 0);
+        jit_movi(DR_T3, (jit_word_t)(uintptr_t)m_cpu->m_dynarec_exit);
+        jit_jmpr(DR_T3);
+        return;
+    }
 
     ColdPath& link = *AddColdPath(DYNAREC_COLD_LINK, NULL);
     link.value = exit_flags;
@@ -2715,13 +2746,64 @@ void DynarecEmitter::ExitLinked(int steps, u32 clocks, u32 flags, int slot, cons
     jit_jmpr(DR_T4);
 }
 
+void DynarecEmitter::ExitLearned(int steps, u32 clocks, u32 flags, const BusRun* run)
+{
+    if (!m_i486)
+    {
+        Exit(steps, clocks, flags, run);
+        return;
+    }
+
+    u32 exit_flags = flags | k_dynarec_exit_link | k_dynarec_exit_learned;
+
+    EmitExitTotals(steps, clocks, run);
+
+#if !defined(GT_DISABLE_DISASSEMBLER)
+    if ((flags & k_dynarec_exit_return) != 0)
+    {
+        jit_movi(DR_T3, (jit_word_t)(uintptr_t)&I386::DynarecReturn);
+        jit_prepare();
+        jit_pushargr(DR_CPU);
+        jit_finishr(DR_T3);
+        LoadU32(DR_T1, DR_CPU, Offset(&m_cpu->m_dynarec_clocks));
+        exit_flags &= ~k_dynarec_exit_return;
+    }
+#endif
+
+    ColdPath& unlinked = *AddColdPath(DYNAREC_COLD_UNLINKED, NULL);
+    unlinked.value = exit_flags;
+
+    if (m_timed)
+    {
+        ColdPath& fetched = *AddColdPath(DYNAREC_COLD_UNLINKED, NULL);
+        fetched.value = exit_flags & ~(k_dynarec_exit_link | k_dynarec_exit_learned);
+        LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_bus_code_cost));
+        jit_patch_at(jit_bnei(DR_T0, 0), fetched.entry);
+    }
+
+    jit_movi(DR_T3, (jit_word_t)(uintptr_t)&m_block->link[2]);
+    jit_ldxi(DR_T4, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, code));
+    jit_patch_at(jit_beqi(DR_T4, 0), unlinked.entry);
+    LoadU32(DR_T2, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, eip));
+    LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_state.eip));
+    jit_patch_at(jit_bner(DR_T2, DR_T0), unlinked.entry);
+    LoadU32(DR_T2, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, epoch));
+    LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_dynarec_epoch));
+    jit_patch_at(jit_bner(DR_T2, DR_T0), unlinked.entry);
+    LoadU32(DR_T2, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, fit));
+    jit_addr(DR_T2, DR_T2, DR_T1);
+    LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_dynarec_remaining));
+    jit_patch_at(jit_bger_u(DR_T2, DR_T0), unlinked.entry);
+    jit_jmpr(DR_T4);
+}
+
 // A jump to its own block start loops while the budget fits, writes to its code leave through a helper first. The loop
 // just brought its code lines in, and a static jump leaves a known queue level, so its run to the first check is exact
 void DynarecEmitter::ExitTo(u32 target, int steps, u32 clocks, int slot, const BusRun* run)
 {
     if (target != m_block->eip)
     {
-        ExitLinked(steps, clocks, k_dynarec_exit_end, slot, run);
+        ExitLinked(steps, clocks, k_dynarec_exit_end, slot, run, target);
         return;
     }
 
@@ -2824,6 +2906,46 @@ void DynarecEmitter::EmitLink(jit_node* exit)
     jit_patch(unlinked);
     jit_patch(stale);
     jit_patch(short_budget);
+    jit_movi(JIT_R1, 0);
+    jit_movi(JIT_R2, 0);
+    jit_patch_at(jit_jmpi(), exit);
+}
+
+void DynarecEmitter::EmitPageLink(jit_node* exit)
+{
+    jit_live(DR_T3);
+
+    LoadU32(DR_T4, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, block));
+    jit_muli(JIT_R2, DR_T4, (jit_word_t)sizeof(I386::DynarecBlock));
+    jit_movi(JIT_R1, (jit_word_t)(uintptr_t)m_cpu->m_dynarec_blocks);
+    jit_addr(JIT_R2, JIT_R2, JIT_R1);
+    LoadU32(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_generation));
+    LoadU32(JIT_R0, DR_CPU, Offset(&m_cpu->m_memory_generation));
+    jit_node_t* remapped = jit_bner(JIT_R1, JIT_R0);
+    LoadU32(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_cs_base));
+    LoadU32(JIT_R0, DR_CPU, Offset(&m_cpu->m_state.segments[I386_SEGMENT_CS].base));
+    jit_node_t* moved = jit_bner(JIT_R1, JIT_R0);
+
+    jit_ldxi(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_window));
+    jit_stxi(Offset(&m_cpu->m_code_window), DR_CPU, JIT_R1);
+    LoadU32(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_window_eip));
+    jit_stxi_i(Offset(&m_cpu->m_code_window_eip), DR_CPU, JIT_R1);
+    LoadU32(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_window_size));
+    jit_stxi_i(Offset(&m_cpu->m_code_window_size), DR_CPU, JIT_R1);
+    LoadU32(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_bus_base));
+    jit_stxi_i(Offset(&m_cpu->m_bus_code_base), DR_CPU, JIT_R1);
+    LoadU32(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_bus_cost));
+    jit_stxi_i(Offset(&m_cpu->m_bus_code_cost), DR_CPU, JIT_R1);
+    LoadU32(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_bus_rate));
+    jit_stxi_i(Offset(&m_cpu->m_bus_code_rate), DR_CPU, JIT_R1);
+    jit_ldxi_uc(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_bus_dram));
+    jit_stxi_c(Offset(&m_cpu->m_bus_code_dram), DR_CPU, JIT_R1);
+    jit_ldxi(JIT_R2, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, code));
+    jit_jmpr(JIT_R2);
+
+    jit_patch(remapped);
+    jit_patch(moved);
+    LoadU32(JIT_R0, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, flags));
     jit_movi(JIT_R1, 0);
     jit_movi(JIT_R2, 0);
     jit_patch_at(jit_jmpi(), exit);
@@ -5872,7 +5994,7 @@ void DynarecEmitter::EmitJcc(Instruction& instruction, int index, int condition,
         jit_node_t* jump = jit_bnei(DR_T0, 0);
         StoreEIP(c.next_eip);
         ExitLinked(index + 1, instruction.before + instruction.clocks, k_dynarec_exit_end, 0,
-            m_timed ? &instruction.bus_after : NULL);
+            m_timed ? &instruction.bus_after : NULL, c.next_eip);
         jit_patch(jump);
         StoreEIP(target);
         ExitTo(target, index + 1, instruction.before + instruction.taken_clocks, 1, m_timed ? &instruction.bus_taken : NULL);
@@ -5885,7 +6007,8 @@ void DynarecEmitter::EmitJcc(Instruction& instruction, int index, int condition,
     EmitCondition(DR_T0, DR_T1, condition);
     jit_node_t* taken = jit_bnei(DR_T0, 0);
     StoreEIP(c.next_eip);
-    ExitLinked(index + 1, instruction.before + 3, k_dynarec_exit_end, 0, m_timed ? &instruction.bus_after : NULL);
+    ExitLinked(index + 1, instruction.before + 3, k_dynarec_exit_end, 0, m_timed ? &instruction.bus_after : NULL,
+        c.next_eip);
     jit_patch(taken);
     StoreEIP(target);
 
@@ -5948,7 +6071,7 @@ void DynarecEmitter::EmitLoop(Instruction& instruction, int index, s32 displacem
     const BusRun* run = m_timed ? &next_run : NULL;
 
     if (next_known)
-        ExitLinked(index + 1, instruction.before + next_clocks + next_components, k_dynarec_exit_end, 0, run);
+        ExitLinked(index + 1, instruction.before + next_clocks + next_components, k_dynarec_exit_end, 0, run, c.next_eip);
     else
         Exit(index + 1, instruction.before + next_clocks, k_dynarec_exit_transfer | k_dynarec_exit_end |
             (m_timed ? k_dynarec_exit_prefetch : 0), run);
@@ -6023,7 +6146,7 @@ void DynarecEmitter::EmitCall(Instruction& instruction, int index, int width)
     const BusRun* run = m_timed ? &instruction.bus_taken : NULL;
 
     if (known)
-        ExitLinked(index + 1, instruction.before + instruction.clocks + components, k_dynarec_exit_end, 1, run);
+        ExitLinked(index + 1, instruction.before + instruction.clocks + components, k_dynarec_exit_end, 1, run, target);
     else
         Exit(index + 1, instruction.before + instruction.clocks, k_dynarec_exit_transfer | k_dynarec_exit_end, run);
 }
@@ -6106,7 +6229,7 @@ void DynarecEmitter::EmitIndirectTransfer(Instruction& instruction, int index, i
     }
 #endif
 
-    Exit(index + 1, instruction.before + instruction.clocks, k_dynarec_exit_transfer | k_dynarec_exit_end,
+    ExitLearned(index + 1, instruction.before + instruction.clocks, k_dynarec_exit_transfer | k_dynarec_exit_end,
         m_timed ? &instruction.bus_taken : NULL);
 }
 
@@ -6152,7 +6275,7 @@ void DynarecEmitter::EmitReturn(Instruction& instruction, int index, int width, 
         jit_stxi_i(Offset(&m_cpu->m_state.eip), DR_CPU, DR_T1);
     }
 
-    Exit(index + 1, instruction.before + instruction.clocks,
+    ExitLearned(index + 1, instruction.before + instruction.clocks,
         k_dynarec_exit_transfer | k_dynarec_exit_return | k_dynarec_exit_end, m_timed ? &instruction.bus_taken : NULL);
 }
 

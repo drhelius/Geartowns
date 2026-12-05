@@ -42,6 +42,7 @@ static const u32 k_dynarec_exit_end = 0x08;
 static const u32 k_dynarec_exit_link = 0x10;
 static const u32 k_dynarec_exit_slot = 0x20;
 static const u32 k_dynarec_exit_prefetch = 0x40;
+static const u32 k_dynarec_exit_learned = 0x80;
 
 // How a block starts with an interrupt shadow pending: it can't, the dispatcher counts it down before a first native
 // that can't fall back, or the first instruction, a helper, counts it
@@ -59,7 +60,7 @@ class DynarecEmitter
 public:
     DynarecEmitter(I386* cpu);
     static void InitLightning();
-    bool EmitEntry(u8* code, u32 capacity, u32& code_size, u32& exit_offset, u32& link_offset);
+    bool EmitEntry(u8* code, u32 capacity, u32& code_size, u32& exit_offset, u32& link_offset, u32& page_offset);
     bool Compile(I386::DynarecBlock& block, u32 available, u32 instruction_limit, u8* code, u32 capacity, u32& code_size);
     int GetInstructionCount() const;
     u32 GetInstructionEIP(int index) const;
@@ -219,7 +220,10 @@ private:
     void EmitLink(jit_node* exit);
     void EmitFallback(Instruction& instruction, int index, int last);
     void Exit(int steps, u32 clocks, u32 flags, const BusRun* run = NULL);
-    void ExitLinked(int steps, u32 clocks, u32 flags, int slot, const BusRun* run);
+    void ExitLinked(int steps, u32 clocks, u32 flags, int slot, const BusRun* run, u32 target);
+    void ExitLearned(int steps, u32 clocks, u32 flags, const BusRun* run);
+    void EmitExitTotals(int steps, u32 clocks, const BusRun* run);
+    void EmitPageLink(jit_node* exit);
     void ExitTo(u32 target, int steps, u32 clocks, int slot, const BusRun* run);
     void StoreEIP(u32 eip);
     void CallStep(const I386::DynarecCheck* check, u32 native_clocks, u32 before,
@@ -326,6 +330,8 @@ private:
     jit_state* _jit;
     I386::DynarecBlock* m_block;
     jit_node* m_block_start;
+    u32 m_window_eip;
+    u32 m_window_size;
     u8 m_key;
     int m_count;
     jit_node* m_leave;

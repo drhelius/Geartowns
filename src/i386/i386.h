@@ -914,6 +914,8 @@ private:
         u32 fit;
         u32 block;
         u32 epoch;
+        u32 eip;
+        u32 flags;
     };
 
     struct DynarecIncoming
@@ -947,8 +949,17 @@ private:
         u32 page_next;
         u32 call_eip;
         u32 call_next_eip;
-        DynarecLink link[2];
+        DynarecLink link[3];
         u32 incoming;
+        const u8* page_window;
+        u32 page_window_eip;
+        u32 page_window_size;
+        u32 page_cs_base;
+        u32 page_generation;
+        u32 page_bus_base;
+        u32 page_bus_cost;
+        u32 page_bus_rate;
+        bool page_bus_dram;
         u32 first_pairing;
         u8 first_named;
         const u8* code;
@@ -1044,7 +1055,7 @@ private:
     void CompileDynarecBlock(DynarecBlock& block, u32 available);
     bool VerifyDynarecBlock(DynarecBlock& block);
     void AddDynarecPageBlock(u32 index);
-    void LinkDynarecBlock(u32 from, u8 slot, u32 to);
+    void LinkDynarecBlock(u32 from, u8 slot, u32 to, u32 flags, bool page);
     void ClearDynarecLinks();
     void RemoveDynarecROMBlocks();
     void RemoveDynarecBlock(u32 index);
@@ -1093,6 +1104,7 @@ private:
     static uintptr_t DynarecSlowStore(I386* cpu, uintptr_t value, uintptr_t site);
 #if !defined(GT_DISABLE_DISASSEMBLER)
     static void DynarecCall(I386* cpu);
+    static void DynarecReturn(I386* cpu);
 #endif
 #endif
     template<int timing>
@@ -1718,6 +1730,7 @@ private:
     DynarecEntry m_dynarec_entry;
     const u8* m_dynarec_exit;
     const u8* m_dynarec_link;
+    const u8* m_dynarec_page_link;
     u32 m_dynarec_code_start;
     u32 m_dynarec_code_used;
     DynarecBlock* m_dynarec_blocks;
@@ -1767,6 +1780,7 @@ private:
     u32 m_dynarec_steps;
     u32 m_dynarec_link_block;
     u8 m_dynarec_link_slot;
+    u32 m_dynarec_link_flags;
     u32 m_dynarec_link_window;
     bool m_dynarec_dirty;
     bool m_dynarec_keep_entry;

@@ -244,6 +244,9 @@ I386::I386()
     m_dynarec_page_count = 0;
     InitPointer(m_dynarec_ram);
     m_dynarec_region_generation = 0;
+    m_dynarec_ram_generation = 0;
+    InitPointer(m_dynarec_page_bus);
+    m_dynarec_page_bus_count = 0;
     m_dynarec_epoch = 0;
     m_dynarec_threshold = 0;
     m_dynarec_block_limit = 0;
@@ -296,6 +299,7 @@ I386::~I386()
     SafeDeleteArray(m_dynarec_page_quiet);
     SafeDeleteArray(m_dynarec_page_live);
     SafeDeleteArray(m_dynarec_live_maps);
+    SafeDeleteArray(m_dynarec_page_bus);
 #endif
 }
 

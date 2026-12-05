@@ -112,6 +112,7 @@ public:
     static void WriteBackupRAMCallback(void* device, u32 offset, u8 value);
     u32 GetMapGeneration() const;
     u32 GetRegionGeneration() const;
+    u32 GetRAMGeneration() const;
 #if !defined(GT_DISABLE_DYNAREC)
     void SetCodeWriteCallback(void* context, GT_Memory_Code_Write_Fn callback);
     void SetCodePage(u32 page, bool code);
@@ -213,6 +214,7 @@ private:
     u8 m_backup_protect;
     u32 m_map_generation;
     u32 m_region_generation;
+    u32 m_ram_generation;
     u64 m_debug_snapshot_id;
 
     u8* m_working_ram;

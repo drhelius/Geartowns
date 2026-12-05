@@ -1046,6 +1046,7 @@ private:
     void AddDynarecPageBlock(u32 index);
     void LinkDynarecBlock(u32 from, u8 slot, u32 to);
     void ClearDynarecLinks();
+    void RemoveDynarecROMBlocks();
     void RemoveDynarecBlock(u32 index);
     void InvalidateDynarecCode(u32 offset, u32 size, bool changed);
     void EvictDynarecPage(u32 page);
@@ -1751,6 +1752,9 @@ private:
     u32 m_dynarec_page_count;
     const u8* m_dynarec_ram;
     u32 m_dynarec_region_generation;
+    u32 m_dynarec_ram_generation;
+    u8* m_dynarec_page_bus;
+    u32 m_dynarec_page_bus_count;
     u32 m_dynarec_epoch;
     u32 m_dynarec_threshold;
     u32 m_dynarec_block_limit;

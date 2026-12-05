@@ -216,11 +216,23 @@ void I386::FlushDynarec()
     m_dynarec_flushes++;
 }
 
-// Region changes can move RAM, so they drop every block and size the page tables for the new RAM
+// A new RAM, or a new bus class for a page RAM code can run from, drops every block and sizes the page tables for the
+// RAM; other region changes only drop the blocks outside RAM
 void I386::CheckDynarecMemory()
 {
     if (likely(m_memory->GetRegionGeneration() == m_dynarec_region_generation))
         return;
+
+    m_memory->PrepareCPUMap();
+    const u8* bus = m_memory->GetCPUPageBus();
+
+    if (m_memory->GetRAMGeneration() == m_dynarec_ram_generation && IsValidPointer(bus) &&
+        (m_dynarec_page_bus_count == 0 || memcmp(m_dynarec_page_bus, bus, m_dynarec_page_bus_count) == 0))
+    {
+        m_dynarec_region_generation = m_memory->GetRegionGeneration();
+        RemoveDynarecROMBlocks();
+        return;
+    }
 
     FlushDynarec();
     SafeDeleteArray(m_dynarec_page_blocks);
@@ -237,6 +249,15 @@ void I386::CheckDynarecMemory()
     m_dynarec_ram = m_memory->GetWorkingRAM();
     m_dynarec_page_count = IsValidPointer(m_dynarec_ram) ? (u32)(m_memory->GetWorkingRAMSize() >> 12) : 0;
     m_dynarec_region_generation = m_memory->GetRegionGeneration();
+    m_dynarec_ram_generation = m_memory->GetRAMGeneration();
+    SafeDeleteArray(m_dynarec_page_bus);
+    m_dynarec_page_bus_count = IsValidPointer(bus) ? MAX(m_dynarec_page_count, 0x110U) : 0;
+
+    if (m_dynarec_page_bus_count != 0)
+    {
+        m_dynarec_page_bus = new u8[m_dynarec_page_bus_count];
+        memcpy(m_dynarec_page_bus, bus, m_dynarec_page_bus_count);
+    }
 
     if (m_dynarec_page_count == 0)
         return;
@@ -684,6 +705,15 @@ void I386::LinkDynarecBlock(u32 from, u8 slot, u32 to)
     link.fit = next.fit_clocks;
     link.block = to;
     link.epoch = next.epoch;
+}
+
+void I386::RemoveDynarecROMBlocks()
+{
+    for (u32 i = 0; i < m_dynarec_block_count; i++)
+    {
+        if (m_dynarec_blocks[i].state == k_dynarec_compiled && m_dynarec_blocks[i].page == k_dynarec_none)
+            RemoveDynarecBlock(i);
+    }
 }
 
 void I386::ClearDynarecLinks()

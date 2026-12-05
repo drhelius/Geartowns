@@ -50,6 +50,7 @@ static const bool k_dynarec_x87_moves = false;
 #endif
 
 static const int k_dynarec_max_instructions = 64;
+static const u8 k_dynarec_overlaps = 4;
 static const u32 k_dynarec_max_bytes = 256;
 static const u32 k_dynarec_max_clocks = 0xF000;
 static const u32 k_dynarec_max_watch = 512;
@@ -280,11 +281,28 @@ bool DynarecEmitter::Decode(u32 available, u32 instruction_limit)
     block.call_eip = 0;
     block.call_next_eip = 0;
 
+    const u8* ram = m_cpu->m_dynarec_ram;
+    bool in_ram = !m_i586 && block.host >= ram && block.host < ram + ((size_t)m_cpu->m_dynarec_page_count << 12);
+    u8* overlaps = in_ram ? &m_cpu->m_dynarec_page_overlaps[(block.host - ram) >> 12] : NULL;
+    bool counted = false;
+
     while (m_count < limit && position < available && position < k_dynarec_max_bytes &&
         block.live_count + k_dynarec_instruction_lives <= k_dynarec_max_lives)
     {
         Instruction& instruction = m_instructions[m_count];
         u32 eip = block.eip + position;
+
+        if (IsValidPointer(overlaps) && m_count > 0 && !m_instructions[m_count - 1].shadow &&
+            m_cpu->IsDynarecBlockStart(block.host + position, eip, block.key))
+        {
+            if (*overlaps >= k_dynarec_overlaps)
+                break;
+
+            if (!counted)
+                (*overlaps)++;
+
+            counted = true;
+        }
 
         m_cpu->m_passive_bytes = block.host + position;
         m_cpu->m_passive_count = MIN(available - position, (u32)GT_I386_MAX_INSTRUCTION_LENGTH);
@@ -378,7 +396,7 @@ bool DynarecEmitter::Decode(u32 available, u32 instruction_limit)
         position += length;
         m_count++;
 
-        if (instruction.ends_block)
+        if (instruction.ends_block || instruction.live_register)
             break;
     }
 

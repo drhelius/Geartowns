@@ -1051,6 +1051,7 @@ private:
     bool EnterDynarecShadow(const DynarecBlock& block);
     DynarecBlock* FindDynarecBlock(u8 entry, bool fetch);
     u32 LookupDynarecBlock(const u8* host, u32 eip, u64 key) const;
+    bool IsDynarecBlockStart(const u8* host, u32 eip, u64 key) const;
     u32 CountTargetComponents(const u8* bytes, u32 count, bool& truncated) const;
     void CompileDynarecBlock(DynarecBlock& block, u32 available);
     bool VerifyDynarecBlock(DynarecBlock& block);
@@ -1757,6 +1758,7 @@ private:
     u16* m_dynarec_page_cool;
     u8* m_dynarec_page_backoff;
     u16* m_dynarec_page_quiet;
+    u8* m_dynarec_page_overlaps;
     u16* m_dynarec_page_live;
     u64* m_dynarec_live_maps;
     u32 m_dynarec_live_maps_used;

@@ -245,6 +245,7 @@ void I386::CheckDynarecMemory()
     SafeDeleteArray(m_dynarec_page_cool);
     SafeDeleteArray(m_dynarec_page_backoff);
     SafeDeleteArray(m_dynarec_page_quiet);
+    SafeDeleteArray(m_dynarec_page_overlaps);
     SafeDeleteArray(m_dynarec_page_live);
     SafeDeleteArray(m_dynarec_live_maps);
     m_dynarec_live_maps_used = 0;
@@ -272,6 +273,7 @@ void I386::CheckDynarecMemory()
     m_dynarec_page_cool = new u16[m_dynarec_page_count];
     m_dynarec_page_backoff = new u8[m_dynarec_page_count];
     m_dynarec_page_quiet = new u16[m_dynarec_page_count];
+    m_dynarec_page_overlaps = new u8[m_dynarec_page_count];
     m_dynarec_page_live = new u16[m_dynarec_page_count];
     m_dynarec_live_maps = new u64[k_dynarec_live_maps * k_dynarec_live_words * 2];
     memset(m_dynarec_page_blocks, 0xFF, m_dynarec_page_count * sizeof(u32));
@@ -282,6 +284,7 @@ void I386::CheckDynarecMemory()
     memset(m_dynarec_page_cool, 0, m_dynarec_page_count * sizeof(u16));
     memset(m_dynarec_page_backoff, 0, m_dynarec_page_count);
     memset(m_dynarec_page_quiet, 0, m_dynarec_page_count * sizeof(u16));
+    memset(m_dynarec_page_overlaps, 0, m_dynarec_page_count);
 }
 
 // The block's compiled bound first, then near the end of the slice its exact time
@@ -615,6 +618,12 @@ u32 I386::LookupDynarecBlock(const u8* host, u32 eip, u64 key) const
     }
 
     return index;
+}
+
+bool I386::IsDynarecBlockStart(const u8* host, u32 eip, u64 key) const
+{
+    u32 index = LookupDynarecBlock(host, eip, key & ~k_dynarec_key_alternate_mask);
+    return index != k_dynarec_none && m_dynarec_blocks[index].state == k_dynarec_compiled;
 }
 
 // Only main RAM and ROM pages are compiled, everything else runs in the interpreter

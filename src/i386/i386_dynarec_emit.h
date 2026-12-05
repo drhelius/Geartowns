@@ -33,6 +33,7 @@ static const u8 k_dynarec_key_stack32 = 0x04;
 static const u8 k_dynarec_key_low_limits = 0x80;
 // Above the CS limit: a block compiled again where a check of its bytes failed, and a hash of the bytes there
 static const u64 k_dynarec_key_alternate = 0x8000000000000000ULL;
+static const u64 k_dynarec_key_alternate_mask = 0xFFFFFF0000000000ULL;
 
 // Blocks leave to the dispatcher with these flags: the m clocks of a transfer to count, a return for the debugger
 // call stack, an exit at the natural end of the block and a static exit the dispatcher can link

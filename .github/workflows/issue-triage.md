@@ -21,6 +21,10 @@ tools:
   github:
     mode: gh-proxy
     toolsets: [repos, issues]
+steps:
+  - name: Check out the wiki
+    continue-on-error: true
+    run: git clone --depth 1 "https://github.com/${{ github.repository }}.wiki.git" wiki
 safe-outputs:
   report-failure-as-issue: false
   footer: false
@@ -62,14 +66,14 @@ Triage the newly opened issue #${{ github.event.issue.number }} in `${{ github.r
 
 Use GitHub read tools to inspect the issue. Be conservative: it is better to under-label than to apply a speculative label.
 
-`README.md` in the checked-out repository is the source of truth for what Geartowns supports. Use its Features and Tips sections when deciding between `bug`, `feature request`, `question`, and `not a bug`.
+The Features section of `README.md` in the checked-out repository is the overview of what Geartowns supports. The project wiki, checked out in `wiki/`, has the details of each feature and answers common problems. Use both when deciding between `bug`, `feature request`, `question`, and `not a bug`, and check the source when they leave support unclear. If `wiki/` is missing, use the README Features section and the source.
 
 ## Triage Protocol
 
 ### Phase 1: Gather Context
 
 1. Read the issue title, body, author association, and current labels.
-2. Read the Features and Tips sections of `README.md`.
+2. Read the Features section of `README.md`, then the wiki pages in `wiki/` that relate to the issue. Start with `wiki/Troubleshooting-and-FAQ.md`, and use `wiki/_Sidebar.md` to find the other pages.
 3. Search existing open and closed issues for similar issue titles, affected software, machine models, peripheral names, or error messages.
 4. Use only the configured allowlist: `bug`, `duplicate`, `feature request`, `needs info`, `not a bug`, `question`, `wontfix`. Do not create, rename, remove, or edit labels.
 
@@ -78,7 +82,7 @@ Use GitHub read tools to inspect the issue. Be conservative: it is better to und
 Choose exactly one primary label whenever the issue type is clear, even when some details are missing:
 
 - `bug`: broken behavior in an already-supported Geartowns feature, hardware, platform, build, package, or workflow. Use this for regressions, crashes, incorrect emulation, save-state problems, audio/video/input defects, frontend bugs, and release or CI breakages caused by this repository.
-- `feature request`: a request for new behavior, new platform support, new debugging/MCP capability, new frontend option, or hardware, peripherals, or formats that `README.md` does not list as supported. A title that does not run because it needs unsupported hardware is a `feature request`, not a `bug`.
+- `feature request`: a request for new behavior, new platform support, new debugging/MCP capability, new frontend option, or hardware, peripherals, or formats that `README.md` and the wiki do not list as supported. A title that does not run because it needs unsupported hardware is a `feature request`, not a `bug`.
 - `question`: a user question, support request, usage question, or setup problem where the user is asking how something works or how to use Geartowns.
 - `not a bug`: expected behavior, invalid or corrupted BIOS/media/save data, a known hardware limitation, an incorrect setting, an antivirus false positive, an external service problem, spam, unsolicited promotion, or behavior caused by the user environment rather than Geartowns.
 - `wontfix`: a valid request or limitation that is intentionally outside project scope. Use this sparingly and only when the issue text or maintainer context makes that intent clear.
@@ -87,9 +91,9 @@ If the issue already has the correct labels and needs no comment or duplicate cl
 
 ### Phase 3: Geartowns-Specific Checks
 
-1. Only the machine models listed in the Machine tip of `README.md` are emulated. Other machine models, and CPU features, peripherals, storage controllers, or media formats not listed in `README.md`, are `feature request`.
+1. Only the machine models listed in the Features section of `README.md` and in `wiki/Supported-Models.md` are emulated. Other machine models, and CPU features, peripherals, storage controllers, or media formats not listed in `README.md` or the wiki, are `feature request`.
 2. An already-supported configuration or title that regressed, crashes, corrupts graphics/audio/input, or diverges from hardware/reference emulator behavior is `bug`.
-3. Missing or wrong firmware (`FMT_SYS.ROM`, `FMT_DOS.ROM`, `FMT_FNT.ROM`, `FMT_DIC.ROM`; `FMT_F20.ROM` is optional) is a setup problem: `question` when the reporter asks for help, `not a bug` when it is reported as a defect.
+3. Missing or wrong firmware (`FMT_SYS.ROM`, `FMT_DOS.ROM`, `FMT_FNT.ROM`, `FMT_DIC.ROM`; `FMT_F20.ROM` is optional; the Marty also needs its extension ROM; see `wiki/Firmware.md` for the sets of each model) is a setup problem: `question` when the reporter asks for help, `not a bug` when it is reported as a defect.
 4. Bad disk or CD images, invalid save files, or expected FM Towns hardware behavior are `not a bug` when the evidence is clear.
 5. A title name is enough to identify the media. Do not ask for the image format, whether it is a CD or floppy release, or the `Machine` settings.
 

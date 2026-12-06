@@ -289,14 +289,15 @@ inline bool extract_zip_to_folder(const char* zip_path, const char* out_folder)
             return false;
         }
 
-        if (!is_safe_zip_entry_name(file_stat.m_filename))
+        string name = legacy_to_utf8(file_stat.m_filename);
+
+        if (!is_safe_zip_entry_name(name.c_str()))
         {
-            Error("Unsafe path in ZIP archive: %s", file_stat.m_filename);
+            Error("Unsafe path in ZIP archive: %s", name.c_str());
             mz_zip_reader_end(&zip_archive);
             return false;
         }
 
-        string name(file_stat.m_filename);
         size_t separator = name.find('/');
 
         while (separator != string::npos)

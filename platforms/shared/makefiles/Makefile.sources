@@ -160,6 +160,7 @@ SOURCES_CXX := \
     $(DESKTOP_SRC_DIR)/mcp/mcp_server.cpp \
     $(SRC_DIR)/geartowns_core.cpp \
     $(SRC_DIR)/common/profiler.cpp \
+    $(SRC_DIR)/common/shift_jis.cpp \
     $(SRC_DIR)/common/trace_logger.cpp \
     $(SRC_DIR)/audio/audio.cpp \
     $(SRC_DIR)/audio/midi_card.cpp \

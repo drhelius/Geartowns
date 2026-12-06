@@ -308,7 +308,7 @@ bool Media::LoadCdRomFromZipFile(const char* file_path)
         if (!mz_zip_reader_file_stat(&zip_archive, i, &file_stat))
             break;
 
-        string name(file_stat.m_filename);
+        string name = legacy_to_utf8(file_stat.m_filename);
         size_t dot = name.find_last_of('.');
 
         if ((dot != string::npos) && strings_equal_ignore_case(name.substr(dot + 1), "cue"))

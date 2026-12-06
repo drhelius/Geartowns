@@ -594,7 +594,12 @@ bool FloppyImage::ExtractFromZip(const u8* archive, size_t archive_size, int ima
     bool ok = image >= 0 && image < count && ExtractZipMember(&zip, members[image], data, size);
 
     if (ok && IsValidPointer(name) && name_size > 0)
-        mz_zip_reader_get_filename(&zip, members[image], name, (mz_uint)name_size);
+    {
+        mz_zip_archive_file_stat stat;
+
+        if (mz_zip_reader_file_stat(&zip, members[image], &stat))
+            strncpy_fit(name, legacy_to_utf8(stat.m_filename).c_str(), name_size);
+    }
 
     mz_zip_reader_end(&zip);
     return ok;

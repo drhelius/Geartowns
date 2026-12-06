@@ -49,6 +49,7 @@
     <ClCompile Include="..\..\src\media\flac_decoder.cpp" />
     <ClCompile Include="..\..\src\geartowns_core.cpp" />
     <ClCompile Include="..\..\src\common\profiler.cpp" />
+    <ClCompile Include="..\..\src\common\shift_jis.cpp" />
     <ClCompile Include="..\..\src\common\trace_logger.cpp" />
     <ClCompile Include="..\..\src\input\input.cpp" />
     <ClCompile Include="..\..\src\input\keyboard.cpp" />
@@ -549,6 +550,7 @@
     <ClInclude Include="..\..\src\common\byte_order.h" />
     <ClInclude Include="..\..\src\common\file_utils.h" />
     <ClInclude Include="..\..\src\common\path_utils.h" />
+    <ClInclude Include="..\..\src\common\shift_jis.h" />
     <ClInclude Include="..\..\src\common\string_utils.h" />
     <ClInclude Include="..\..\src\media\crc.h" />
     <ClInclude Include="..\..\src\common\defines.h" />

@@ -586,6 +586,9 @@
     <ClCompile Include="..\..\src\common\profiler.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\common\shift_jis.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\common\trace_logger.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -698,6 +701,7 @@
     <ClInclude Include="..\..\src\common\byte_order.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\common\file_utils.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\common\path_utils.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="..\..\src\common\shift_jis.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\common\string_utils.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\media\crc.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\common\defines.h"><Filter>src</Filter></ClInclude>

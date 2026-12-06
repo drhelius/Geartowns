@@ -24,6 +24,7 @@ SOURCES_CXX :=  $(DEPS_DIR)/bochs_fpu/bochs_fpu.cpp \
                 $(CORE_DIR)/libretro_vfs_file.cpp \
                 $(SOURCE_DIR)/geartowns_core.cpp \
                 $(SOURCE_DIR)/common/profiler.cpp \
+                $(SOURCE_DIR)/common/shift_jis.cpp \
                 $(SOURCE_DIR)/common/trace_logger.cpp \
                 $(SOURCE_DIR)/audio/audio.cpp \
                 $(SOURCE_DIR)/audio/midi_card.cpp \

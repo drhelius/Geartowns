@@ -296,6 +296,9 @@ MediaFile* CdRomCueBinImage::ResolveNormalFile(const char* reference, char* reso
         file = MediaFile::OpenFile(resolved_path);
     }
 
+    if (!IsValidPointer(file) && !is_valid_utf8(reference))
+        return ResolveNormalFile(legacy_to_utf8(reference).c_str(), resolved_path, resolved_path_size, user_data);
+
     return file;
 }
 

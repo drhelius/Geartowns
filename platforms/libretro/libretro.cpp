@@ -437,6 +437,7 @@ void retro_init(void)
 
     core = new GeartownsCore();
     core->Init();
+    core->SetHardDiskMarkFolder(retro_save_directory);
     core->EnableHostHotkeys(true);
     core->LockRAMSize(true);
     core->GetRuntimeInfo(runtime_info);

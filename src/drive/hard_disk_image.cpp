@@ -23,6 +23,7 @@
 #include "floppy_image.h"
 #include "../media/media_file.h"
 #include "../media/chd_file_adapter.h"
+#include "../media/crc.h"
 
 struct HardDiskImage_Format
 {
@@ -48,6 +49,7 @@ static const HardDiskImage_Format k_hard_disk_format[k_hard_disk_formats] =
 };
 
 static u64 s_sessions = 0;
+static const u32 k_end_mark_size = 32;
 static const u32 k_no_hunk = 0xFFFFFFFF;
 static const u32 k_hard_disk_reserved_blocks = 3;
 static const u32 k_hard_disk_partition_blocks = 127 * 2048;
@@ -212,6 +214,8 @@ HardDiskImage::HardDiskImage()
     m_session = 0;
     m_next_write = 1;
     m_last_write = 0;
+    m_previous_session = 0;
+    m_previous_write = 0;
     m_journal_base = 0;
     m_journal_start = 0;
     m_journal_count = 0;
@@ -296,6 +300,7 @@ bool HardDiskImage::Open(const char* path, bool write_protected, const char* wor
     m_write_protected = write_protected;
     m_path = path;
     m_session = ((u64)time(NULL) << 20) + ++s_sessions;
+    m_data_path = copy_on_write ? working_path : path;
 
     m_file_name = path_filename(m_path);
     return true;
@@ -311,6 +316,7 @@ void HardDiskImage::Close()
     m_path.clear();
     m_file_name.clear();
     m_working_path.clear();
+    m_data_path.clear();
     m_blocks = 0;
     m_write_protected = false;
     m_overlay_index.clear();
@@ -320,6 +326,8 @@ void HardDiskImage::Close()
     m_session = 0;
     m_next_write = 1;
     m_last_write = 0;
+    m_previous_session = 0;
+    m_previous_write = 0;
     m_journal_base = 0;
     ClearJournal();
     std::vector<HardDiskJournalEntry>().swap(m_redo);
@@ -436,23 +444,84 @@ u32 HardDiskImage::GetWriteCount() const
 
 u64 HardDiskImage::GetSession() const
 {
-    return m_session;
+    return ((m_last_write == 0) && (m_previous_session != 0)) ? m_previous_session : m_session;
 }
 
 u64 HardDiskImage::GetLastWrite() const
 {
-    return m_last_write;
+    return ((m_last_write == 0) && (m_previous_session != 0)) ? m_previous_write : m_last_write;
 }
 
 bool HardDiskImage::Restore(u64 session, u64 write)
 {
-    if (!IsOpen() || (session != m_session))
+    if (!IsOpen())
+        return false;
+
+    if ((m_previous_session != 0) && (session == m_previous_session) && (write == m_previous_write))
+    {
+        session = m_session;
+        write = 0;
+    }
+
+    if (session != m_session)
         return false;
 
     if (write == m_last_write)
         return true;
 
     return (write < m_last_write) ? Undo(write) : Redo(write);
+}
+
+void HardDiskImage::SetPrevious(u64 session, u64 write)
+{
+    m_previous_session = session;
+    m_previous_write = write;
+}
+
+bool HardDiskImage::SaveEndMark(const char* folder) const
+{
+    u8 data[k_end_mark_size];
+    u64 size = 0;
+    s64 modified = 0;
+
+    if (!IsOpen() || m_data_path.empty() || !IsValidPointer(folder) || (folder[0] == 0) || (m_overlay_blocks != 0) ||
+        !GetDataInfo(&size, &modified))
+        return false;
+
+    write_u64_le(data, GetSession());
+    write_u64_le(data + 8, GetLastWrite());
+    write_u64_le(data + 16, size);
+    write_u64_le(data + 24, (u64)modified);
+    MediaFile::MakeDirectory(folder);
+    return MediaFile::WriteFileAtomic(GetEndMarkPath(folder).c_str(), data, sizeof(data));
+}
+
+void HardDiskImage::LoadEndMark(const char* folder)
+{
+    std::string data;
+    u64 size = 0;
+    s64 modified = 0;
+
+    if (!IsOpen() || m_data_path.empty() || !IsValidPointer(folder) || (folder[0] == 0) ||
+        !MediaFile::ReadFile(GetEndMarkPath(folder).c_str(), k_end_mark_size, &data) || (data.size() != k_end_mark_size) ||
+        !GetDataInfo(&size, &modified))
+        return;
+
+    const u8* bytes = (const u8*)data.data();
+
+    if ((read_u64_le(bytes + 16) == size) && ((s64)read_u64_le(bytes + 24) == modified))
+        SetPrevious(read_u64_le(bytes), read_u64_le(bytes + 8));
+}
+
+std::string HardDiskImage::GetEndMarkPath(const char* folder) const
+{
+    return path_join(folder, m_file_name + "." + crc_key(m_path) + ".mark");
+}
+
+bool HardDiskImage::GetDataInfo(u64* size, s64* modified) const
+{
+    return MediaFile::GetFileInfo(m_data_path.c_str(), size, modified) ||
+        ((m_data_path != m_path) && MediaFile::GetFileInfo(m_path.c_str(), size, modified));
 }
 
 bool HardDiskImage::CreateWorkingCopy()

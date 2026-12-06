@@ -55,6 +55,9 @@ public:
     u64 GetSession() const;
     u64 GetLastWrite() const;
     bool Restore(u64 session, u64 write);
+    void SetPrevious(u64 session, u64 write);
+    bool SaveEndMark(const char* folder) const;
+    void LoadEndMark(const char* folder);
     static bool Create(const char* path, u64 size, bool formatted);
     static bool IsImage(const char* path);
     static int GetImageId(const char* path);
@@ -67,6 +70,8 @@ private:
     bool ReadImage(u32 lba, u8* buffer, u32 count);
     void StoreBlock(u32 lba, const u8* buffer);
     bool CreateWorkingCopy();
+    std::string GetEndMarkPath(const char* folder) const;
+    bool GetDataInfo(u64* size, s64* modified) const;
     bool Undo(u64 write);
     bool Redo(u64 write);
     void Journal(u32 lba, const u8* data, u64 write);
@@ -81,6 +86,7 @@ private:
     std::string m_path;
     std::string m_file_name;
     std::string m_working_path;
+    std::string m_data_path;
     u32 m_blocks;
     bool m_write_protected;
     std::vector<u32> m_overlay_index;
@@ -91,6 +97,8 @@ private:
     u64 m_session;
     u64 m_next_write;
     u64 m_last_write;
+    u64 m_previous_session;
+    u64 m_previous_write;
     u64 m_journal_base;
     std::vector<HardDiskJournalEntry> m_journal;
     u32 m_journal_start;

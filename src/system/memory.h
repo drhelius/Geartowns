@@ -38,6 +38,9 @@ typedef void (*GT_Memory_Write32_Fn)(void* device, u32 offset, u32 value);
 typedef void (*GT_Memory_Code_Write_Fn)(void* context, u32 offset, u32 size, bool changed);
 
 static const u32 k_memory_dma_slots = 4096;
+static const u32 k_memory_state_page = 4096;
+static const u8 k_memory_dirty_rewind = 0x01;
+static const u8 k_memory_dirty_runahead = 0x02;
 static const u32 k_memory_backup_ram_size = 0x6000;
 
 class Memory
@@ -120,12 +123,13 @@ public:
 #endif
     u64 GetDebugSnapshotId() const;
     void InvalidateDebugSnapshot();
-    void SetDirtyTracking(bool enabled);
+    void SetDirtyTracking(u8 consumer, bool enabled);
     void SetHostVideoPages(bool host);
-    bool IsDirtyMapValid() const;
+    bool IsDirtyMapValid(u8 consumer) const;
     const u8* GetDirtyPages() const;
     u32 GetDirtyPageCount() const;
-    void ClearDirtyPages();
+    void ClearDirtyPages(u8 consumer);
+    void SetStateRAM(bool included);
 
     u8* GetWorkingRAM();
     size_t GetWorkingRAMSize() const;
@@ -143,7 +147,7 @@ public:
     u8* GetVideoRAM();
     size_t GetVideoRAMSize() const;
     Memory_State* GetState();
-    void SaveState(std::ostream& stream);
+    void SaveState(std::ostream& stream, bool sparse = false);
     void LoadState(std::istream& stream, int version = GT_SAVESTATE_VERSION);
 
 private:
@@ -196,7 +200,8 @@ private:
 #endif
     void ApplyMapping();
     void ResetCMOSSetup(bool single_drive);
-    void Serialize(StateSerializer& serializer, int version);
+    void Serialize(StateSerializer& serializer, int version, bool sparse);
+    void SerializeRAM(StateSerializer& serializer, bool sparse);
     void SanitizeState();
 
 private:
@@ -222,9 +227,10 @@ private:
     u32 m_working_ram_base;
     u8* m_dirty_pages;
     u32 m_dirty_page_count;
-    bool m_dirty_tracking;
+    u8 m_dirty_tracking;
     bool m_host_video_pages;
-    bool m_dirty_valid;
+    u8 m_dirty_valid;
+    bool m_state_ram;
     u32 m_main_ram_size;
     Memory_State m_state;
 

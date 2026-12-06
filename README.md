@@ -251,7 +251,7 @@ Up to seven SCSI hard disks can be attached, on IDs 0-6:
 
 #### Disk Writes and Save States
 - Writes are saved a few seconds after the machine stops writing.
-- Save states, rewind and run-ahead hold no disk data. Loading one undoes the disk writes made since then (the last 32 MB of them per disk), and warns when it can't.
+- Save states, rewind and run-ahead hold no disk data. Loading one undoes the disk writes made since then (the last 32 MB of them per disk), and warns when it can't. A state saved at the end of a session also loads silently at the next launch, as long as the disk wasn't changed in between.
 
 #### Installing Games
 With **Formatted** checked, **New Blank Disk...** makes a disk partitioned and formatted like Towns OS does, with one empty drive per 127 MB (up to ten). Games booted from their CD can install to it. It holds no system and doesn't boot.

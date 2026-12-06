@@ -146,7 +146,7 @@ void rewind_destroy(void)
 void rewind_reset(void)
 {
     if (IsValidPointer(emu_get_core()))
-        emu_get_core()->GetMemory()->SetDirtyTracking(false);
+        emu_get_core()->GetMemory()->SetDirtyTracking(k_memory_dirty_rewind, false);
 
     release_storage();
     frame_accum = 0;
@@ -187,7 +187,7 @@ void rewind_push(bool frame_completed)
 
     if (IsValidPointer(newest) && ((blob_size * 2) > rewind_get_memory_budget()))
     {
-        emu_get_core()->GetMemory()->SetDirtyTracking(false);
+        emu_get_core()->GetMemory()->SetDirtyTracking(k_memory_dirty_rewind, false);
         release_storage();
     }
 
@@ -195,10 +195,10 @@ void rewind_push(bool frame_completed)
         return;
 
     Memory* memory = emu_get_core()->GetMemory();
-    memory->SetDirtyTracking(true);
+    memory->SetDirtyTracking(k_memory_dirty_rewind, true);
     dirty_ram = memory->GetMainRAM();
     dirty_ram_size = memory->GetMainRAMSize();
-    dirty_pages = memory->IsDirtyMapValid() ? memory->GetDirtyPages() : NULL;
+    dirty_pages = memory->IsDirtyMapValid(k_memory_dirty_rewind) ? memory->GetDirtyPages() : NULL;
     dirty_page_count = memory->GetDirtyPageCount();
 
     GT_Runtime_Info runtime;
@@ -219,7 +219,7 @@ void rewind_push(bool frame_completed)
         return;
     }
 
-    memory->ClearDirtyPages();
+    memory->ClearDirtyPages(k_memory_dirty_rewind);
     screenshot_used = MAX(screenshot_used, screen);
 
     if ((count == slots) && !grow_slots())
@@ -1017,7 +1017,7 @@ static bool delta_compare_dirty(const u8* source, size_t size)
             break;
 
         size_t length = MIN(size - start, (size_t)0x1000);
-        bool dirty = dirty_pages[page] != 0;
+        bool dirty = (dirty_pages[page] & k_memory_dirty_rewind) != 0;
 
 #if defined(REWIND_CHECK)
         if (!dirty && (memcmp(newest + delta_position + start, source + start, length) != 0))

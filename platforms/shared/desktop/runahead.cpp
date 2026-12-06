@@ -27,8 +27,14 @@
 static u8* runahead_buffer = NULL;
 static s16* runahead_audio = NULL;
 static size_t runahead_buffer_size = 0;
+static u8* runahead_ram = NULL;
+static u32 runahead_ram_size = 0;
 
 static bool ensure_buffer(void);
+static bool save_ram(Memory* memory);
+static void restore_ram(Memory* memory);
+static bool save_state(GeartownsCore* core, size_t* size);
+static bool load_state(GeartownsCore* core, size_t size);
 
 void runahead_init(void)
 {
@@ -41,7 +47,15 @@ void runahead_destroy(void)
 {
     SafeDeleteArray(runahead_audio);
     SafeDeleteArray(runahead_buffer);
+    SafeDeleteArray(runahead_ram);
     runahead_buffer_size = 0;
+    runahead_ram_size = 0;
+}
+
+void runahead_stop(void)
+{
+    if (IsValidPointer(emu_get_core()))
+        emu_get_core()->GetMemory()->SetDirtyTracking(k_memory_dirty_runahead, false);
 }
 
 int runahead_get_frames(void)
@@ -68,7 +82,10 @@ void runahead_run(int frames, u8* frame_buffer, s16* sample_buffer, int* sample_
 
     size_t saved_size = runahead_buffer_size;
 
-    if (!core->SaveState(runahead_buffer, saved_size, false))
+    if (!save_ram(core->GetMemory()))
+        return;
+
+    if (!save_state(core, &saved_size))
     {
         // The state outgrew the buffer. Grow it once
         // and skip speculation this frame; later frames reuse the larger buffer.
@@ -99,21 +116,103 @@ void runahead_run(int frames, u8* frame_buffer, s16* sample_buffer, int* sample_
     // authoritative state is unrecoverable, so keep the (valid) speculative
     // state as the new timeline and disable run-ahead. Emulation continues
     // without interruption.
-    if (!core->LoadState(runahead_buffer, saved_size))
+    if (!load_state(core, saved_size))
     {
         emu_debug_state_restored();
         Log("Run-ahead: failed to restore state, disabling run-ahead");
         config_emulator.runahead = 0;
     }
+    else
+        restore_ram(core->GetMemory());
 
     midi->SetCapture(capture);
+}
+
+static bool save_ram(Memory* memory)
+{
+    u8* ram = memory->GetMainRAM();
+    u32 size = memory->GetMainRAMSize();
+    const u8* pages = memory->GetDirtyPages();
+    u32 count = MIN(memory->GetDirtyPageCount(), size >> 12);
+    memory->SetDirtyTracking(k_memory_dirty_runahead, true);
+
+    if (!memory->IsDirtyMapValid(k_memory_dirty_runahead) || (runahead_ram_size != size))
+    {
+        if (runahead_ram_size != size)
+        {
+            SafeDeleteArray(runahead_ram);
+            runahead_ram = new (std::nothrow) u8[size];
+            runahead_ram_size = IsValidPointer(runahead_ram) ? size : 0;
+        }
+
+        if (!IsValidPointer(runahead_ram))
+        {
+            Log("Run-ahead: failed to allocate %u bytes, disabling run-ahead", size);
+            config_emulator.runahead = 0;
+            return false;
+        }
+
+        memcpy(runahead_ram, ram, size);
+        memory->ClearDirtyPages(k_memory_dirty_runahead);
+        return true;
+    }
+
+    for (u32 page = 0; page < count; page++)
+    {
+        if (pages[page] & k_memory_dirty_runahead)
+            memcpy(runahead_ram + ((size_t)page << 12), ram + ((size_t)page << 12), 4096);
+    }
+
+    memcpy(runahead_ram + ((size_t)count << 12), ram + ((size_t)count << 12), size - (count << 12));
+    memory->ClearDirtyPages(k_memory_dirty_runahead);
+    return true;
+}
+
+static void restore_ram(Memory* memory)
+{
+    u8* ram = memory->GetMainRAM();
+    u32 size = memory->GetMainRAMSize();
+    const u8* pages = memory->GetDirtyPages();
+    u32 count = MIN(memory->GetDirtyPageCount(), size >> 12);
+
+    if ((size != runahead_ram_size) || !memory->IsDirtyMapValid(k_memory_dirty_runahead))
+        count = 0;
+
+    for (u32 page = 0; page < count; page++)
+    {
+        if (pages[page] & k_memory_dirty_runahead)
+            memcpy(ram + ((size_t)page << 12), runahead_ram + ((size_t)page << 12), 4096);
+    }
+
+    memcpy(ram + ((size_t)count << 12), runahead_ram + ((size_t)count << 12), MIN(size, runahead_ram_size) - (count << 12));
+    memory->ClearDirtyPages(k_memory_dirty_runahead);
+}
+
+static bool save_state(GeartownsCore* core, size_t* size)
+{
+    core->GetMemory()->SetStateRAM(false);
+    bool saved = core->SaveState(runahead_buffer, *size, false);
+    core->GetMemory()->SetStateRAM(true);
+    return saved;
+}
+
+static bool load_state(GeartownsCore* core, size_t size)
+{
+    core->GetMemory()->SetStateRAM(false);
+    bool loaded = core->LoadState(runahead_buffer, size);
+    core->GetMemory()->SetStateRAM(true);
+    return loaded;
 }
 
 static bool ensure_buffer(void)
 {
     size_t needed = 0;
+    GeartownsCore* core = emu_get_core();
+    core->GetMemory()->SetStateRAM(false);
+    bool sized = core->SaveState(NULL, needed, false);
+    core->GetMemory()->SetStateRAM(true);
 
-    if (!emu_get_core()->SaveState(NULL, needed, false) || (needed == 0))
+    if (!sized || (needed == 0))
         return false;
 
     // The buffer is allocated once and only ever grows, so it is reused every

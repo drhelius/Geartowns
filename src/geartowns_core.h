@@ -118,6 +118,7 @@ public:
     void SwapFloppies();
     bool AttachHardDisk(int id, const char* path, bool write_protected = false, const char* working_path = NULL);
     void DetachHardDisk(int id);
+    void SetHardDiskMarkFolder(const char* folder);
     bool FlushHardDisks();
     bool IsHardDiskPending(int id) const;
     const char* GetPendingHardDiskPath(int id) const;
@@ -196,6 +197,8 @@ public:
     UPD71071* GetDMA();
 
 private:
+    void CloseHardDisk(int id);
+    void MarkHardDisk(int id);
     template<bool debugger>
     GT_Run_Result RunToFrameTemplate(u8* frame_buffer, s16* sample_buffer, int* sample_count, GT_Debug_Run* debug, bool render);
     void RunFrame(u64 frame_start);
@@ -289,6 +292,7 @@ private:
     GT_Machine_Report m_pending_machine_report;
     std::string m_hard_disk_paths[GT_MAX_HARD_DISKS];
     std::string m_hard_disk_working_paths[GT_MAX_HARD_DISKS];
+    std::string m_hard_disk_mark_folder;
     bool m_hard_disk_write_protected[GT_MAX_HARD_DISKS];
     bool m_hard_disk_pending[GT_MAX_HARD_DISKS];
     u32 m_hard_disk_state_changes;

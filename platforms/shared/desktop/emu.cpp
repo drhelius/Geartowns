@@ -111,6 +111,7 @@ static void set_debug_start_state(void);
 static void leave_breakpoint(void);
 static void reset_run_state(void);
 static const char* get_configurated_dir(int option, const char* path);
+static void update_hard_disk_marks(void);
 static void get_video_recording_size(const GT_Runtime_Info& runtime, int* width, int* height);
 static void reset_rewind_timing(void);
 static double get_rewind_pop_seconds(void);
@@ -180,6 +181,7 @@ bool emu_init(void)
 
     geartowns->Init();
     geartowns->GetMedia()->SetTempPath(config_temp_path);
+    update_hard_disk_marks();
     emu_floppy_init();
 
     sound_queue_init();
@@ -404,6 +406,7 @@ void emu_update(void)
         }
         else
         {
+            runahead_stop();
             result = geartowns->RunToFrame(emu_frame_buffer, audio_buffer, &sample_count);
             emu_update_load_ffwd(result);
         }
@@ -757,6 +760,7 @@ bool emu_power_on(void)
     gui_debug_trace_logger_reset("power");
     emu_game_restart();
     sync_cmos();
+    update_hard_disk_marks();
 
     if (!geartowns->PowerOn())
         return false;
@@ -2198,6 +2202,12 @@ static void reset_run_state(void)
     reset_buffers();
     emu_audio_reset();
     rewind_reset();
+}
+
+static void update_hard_disk_marks(void)
+{
+    const char* directory = get_configurated_dir(config_emulator.savefiles_dir_option, config_emulator.savefiles_path.c_str());
+    geartowns->SetHardDiskMarkFolder(IsValidPointer(directory) ? directory : config_root_path);
 }
 
 static const char* get_configurated_dir(int location, const char* path)

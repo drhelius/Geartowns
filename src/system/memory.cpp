@@ -118,9 +118,10 @@ Memory::Memory()
     m_working_ram_base = 0;
     InitPointer(m_dirty_pages);
     m_dirty_page_count = 0;
-    m_dirty_tracking = false;
+    m_dirty_tracking = 0;
     m_host_video_pages = true;
-    m_dirty_valid = false;
+    m_dirty_valid = 0;
+    m_state_ram = true;
     m_main_ram_size = GT_MAIN_RAM_SIZE;
     InitPointer(m_state.main_ram);
     ResetCMOS(GT_MACHINE_MODEL1_2);
@@ -457,10 +458,10 @@ INLINE void Memory::MarkDirty(const DebugRegion* region, u32 offset, u32 size)
 
     for (u32 page = first; page <= last && page < m_dirty_page_count; page++)
     {
-        if (m_dirty_pages[page] != 0)
+        if (m_dirty_pages[page] == m_dirty_tracking)
             continue;
 
-        m_dirty_pages[page] = 1;
+        m_dirty_pages[page] = m_dirty_tracking;
 
         if (patch)
             UpdateRAMPage(page);
@@ -659,7 +660,7 @@ void Memory::ClearDebugRegions()
     m_working_ram_base = 0;
     SafeDeleteArray(m_dirty_pages);
     m_dirty_page_count = 0;
-    m_dirty_valid = false;
+    m_dirty_valid = 0;
     InitPointer(m_video_ram);
     m_video_ram_size = 0;
     m_map_generation++;
@@ -1246,16 +1247,18 @@ u64 Memory::GetDebugSnapshotId() const
     return m_debug_snapshot_id;
 }
 
-void Memory::SetDirtyTracking(bool enabled)
+void Memory::SetDirtyTracking(u8 consumer, bool enabled)
 {
-    if (m_dirty_tracking == enabled)
+    u8 tracking = enabled ? (u8)(m_dirty_tracking | consumer) : (u8)(m_dirty_tracking & ~consumer);
+
+    if (m_dirty_tracking == tracking)
         return;
 
-    m_dirty_tracking = enabled;
-    m_dirty_valid = false;
+    m_dirty_tracking = tracking;
+    m_dirty_valid &= (u8)~consumer;
 
-    if (IsValidPointer(m_dirty_pages))
-        memset(m_dirty_pages, 0, m_dirty_page_count);
+    for (u32 page = 0; IsValidPointer(m_dirty_pages) && (page < m_dirty_page_count); page++)
+        m_dirty_pages[page] &= (u8)(tracking & ~consumer);
 
     m_map_generation++;
 }
@@ -1269,9 +1272,9 @@ void Memory::SetHostVideoPages(bool host)
     m_map_generation++;
 }
 
-bool Memory::IsDirtyMapValid() const
+bool Memory::IsDirtyMapValid(u8 consumer) const
 {
-    return m_dirty_tracking && m_dirty_valid && IsValidPointer(m_dirty_pages);
+    return ((m_dirty_tracking & m_dirty_valid & consumer) != 0) && IsValidPointer(m_dirty_pages);
 }
 
 const u8* Memory::GetDirtyPages() const
@@ -1284,9 +1287,9 @@ u32 Memory::GetDirtyPageCount() const
     return m_dirty_page_count;
 }
 
-void Memory::ClearDirtyPages()
+void Memory::ClearDirtyPages(u8 consumer)
 {
-    if (!m_dirty_tracking || !IsValidPointer(m_dirty_pages))
+    if (((m_dirty_tracking & consumer) == 0) || !IsValidPointer(m_dirty_pages))
         return;
 
     bool patch = m_cpu_map_generation == m_map_generation && IsValidPointer(m_cpu_read_pages);
@@ -1294,17 +1297,17 @@ void Memory::ClearDirtyPages()
 
     for (u32 page = 0; page < m_dirty_page_count; page++)
     {
-        if (m_dirty_pages[page] == 0)
+        if ((m_dirty_pages[page] & consumer) == 0)
             continue;
 
-        m_dirty_pages[page] = 0;
+        m_dirty_pages[page] &= (u8)~consumer;
         revoked = true;
 
         if (patch)
             UpdateRAMPage(page);
     }
 
-    m_dirty_valid = true;
+    m_dirty_valid |= consumer;
 
     if (!revoked)
         return;
@@ -1338,7 +1341,7 @@ u32 Memory::GetMainRAMSize() const
 // The reset that follows clears the new RAM and maps it
 void Memory::SetMainRAMSize(u32 size)
 {
-    m_dirty_valid = false;
+    m_dirty_valid = 0;
 
     if (IsValidPointer(m_state.main_ram) && (size == m_main_ram_size))
         return;
@@ -1534,7 +1537,7 @@ void Memory::UpdateRAMRegions()
     m_working_ram = IsValidPointer(ram) ? ram->write_data : NULL;
     m_working_ram_size = IsValidPointer(ram) ? ram->info.size : 0;
     m_working_ram_base = IsValidPointer(ram) ? ram->info.physical_base : 0;
-    m_dirty_valid = false;
+    m_dirty_valid = 0;
 
     u32 dirty_pages = (u32)((m_working_ram_size + 0xFFF) >> 12);
 
@@ -1659,7 +1662,7 @@ bool Memory::AllowsWritePointer(u32 page, const u8* host) const
     if (page != (m_working_ram_base >> 12) + ram_page)
         return false;
 
-    return ram_page < m_dirty_page_count && m_dirty_pages[ram_page] != 0;
+    return ram_page < m_dirty_page_count && m_dirty_pages[ram_page] == m_dirty_tracking;
 }
 
 u8 Memory::GetBusClass(const GT_Debug_Memory_Region& info)
@@ -1809,22 +1812,73 @@ void Memory::ApplyMapping()
     SetRegionMapped(GT_DEBUG_REGION_CMOS_LOW_WINDOW, fmr && m_state.dictionary);
 }
 
-void Memory::SaveState(std::ostream& stream)
+void Memory::SetStateRAM(bool included)
+{
+    m_state_ram = included;
+}
+
+void Memory::SaveState(std::ostream& stream, bool sparse)
 {
     StateSerializer serializer(stream);
-    Serialize(serializer, GT_SAVESTATE_VERSION);
+    Serialize(serializer, GT_SAVESTATE_VERSION, sparse);
 }
 
 void Memory::LoadState(std::istream& stream, int version)
 {
     StateSerializer serializer(stream);
-    Serialize(serializer, version);
+    Serialize(serializer, version, false);
     SanitizeState();
 }
 
-void Memory::Serialize(StateSerializer& serializer, int version)
+void Memory::SerializeRAM(StateSerializer& serializer, bool sparse)
 {
-    G_SERIALIZE_ARRAY(serializer, m_state.main_ram, m_main_ram_size);
+    static const u8 k_zero_page[k_memory_state_page] = { };
+    G_SERIALIZE(serializer, sparse);
+
+    if (!sparse)
+    {
+        G_SERIALIZE_ARRAY(serializer, m_state.main_ram, m_main_ram_size);
+        return;
+    }
+
+    u32 pages = (m_main_ram_size + k_memory_state_page - 1) / k_memory_state_page;
+    std::vector<u8> used((pages + 7) / 8, 0);
+
+    for (u32 page = 0; serializer.IsSaving() && (page < pages); page++)
+    {
+        u32 offset = page * k_memory_state_page;
+
+        if (memcmp(m_state.main_ram + offset, k_zero_page, MIN(k_memory_state_page, m_main_ram_size - offset)) != 0)
+            used[page >> 3] |= (u8)(1 << (page & 7));
+    }
+
+    G_SERIALIZE_ARRAY(serializer, used.data(), used.size());
+
+    for (u32 page = 0; page < pages; page++)
+    {
+        u32 offset = page * k_memory_state_page;
+        u32 size = MIN(k_memory_state_page, m_main_ram_size - offset);
+
+        if (used[page >> 3] & (1 << (page & 7)))
+            G_SERIALIZE_ARRAY(serializer, m_state.main_ram + offset, size);
+        else if (serializer.IsLoading())
+            memset(m_state.main_ram + offset, 0, size);
+    }
+}
+
+void Memory::Serialize(StateSerializer& serializer, int version, bool sparse)
+{
+#if defined(__LIBRETRO__)
+    bool flagged = false;
+#else
+    bool flagged = version >= 40;
+#endif
+
+    if (m_state_ram && flagged)
+        SerializeRAM(serializer, sparse);
+    else if (m_state_ram)
+        G_SERIALIZE_ARRAY(serializer, m_state.main_ram, m_main_ram_size);
+
     G_SERIALIZE_ARRAY(serializer, m_state.cmos, GT_CMOS_SIZE);
     G_SERIALIZE(serializer, m_state.main_memory);
     G_SERIALIZE(serializer, m_state.boot_ram);
@@ -1868,5 +1922,7 @@ void Memory::SanitizeState()
 
     ApplyMapping();
     m_debug_snapshot_id++;
-    m_dirty_valid = false;
+
+    if (m_state_ram)
+        m_dirty_valid = 0;
 }

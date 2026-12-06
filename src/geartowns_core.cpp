@@ -57,6 +57,13 @@
 #include "video/video.h"
 #include "osd/key_mapper.h"
 
+static bool discard_state(const char* data, size_t size)
+{
+    UNUSED(data);
+    UNUSED(size);
+    return true;
+}
+
 GeartownsCore::GeartownsCore()
 {
     InitPointer(m_audio);
@@ -150,6 +157,10 @@ GeartownsCore::~GeartownsCore()
     SafeDelete(m_cdrom);
     SafeDelete(m_cdrom_audio);
     SafeDelete(m_fdc);
+
+    for (int i = 0; IsValidPointer(m_scsi) && (i < GT_MAX_HARD_DISKS); i++)
+        CloseHardDisk(i);
+
     SafeDelete(m_scsi);
     SafeDelete(m_memory_card);
     SafeDelete(m_keyboard);
@@ -1133,6 +1144,8 @@ bool GeartownsCore::AttachHardDisk(int id, const char* path, bool write_protecte
 
         if (!m_scsi->GetDisk(id)->Attach(path, write_protected, working_path))
             return false;
+
+        MarkHardDisk(id);
     }
 
     ResolveMachineConfig();
@@ -1156,13 +1169,33 @@ void GeartownsCore::DetachHardDisk(int id)
     else
     {
         m_hard_disk_pending[id] = false;
-        m_scsi->GetDisk(id)->Detach();
+        CloseHardDisk(id);
     }
 
     ResolveMachineConfig();
 
     if (!IsMachineConfigPending())
         m_machine_report = m_pending_machine_report;
+}
+
+void GeartownsCore::SetHardDiskMarkFolder(const char* folder)
+{
+    m_hard_disk_mark_folder = IsValidPointer(folder) ? folder : "";
+}
+
+void GeartownsCore::CloseHardDisk(int id)
+{
+    HardDiskImage* image = m_scsi->GetDisk(id)->GetImage();
+
+    if (image->IsOpen() && image->Flush())
+        image->SaveEndMark(m_hard_disk_mark_folder.c_str());
+
+    m_scsi->GetDisk(id)->Detach();
+}
+
+void GeartownsCore::MarkHardDisk(int id)
+{
+    m_scsi->GetDisk(id)->GetImage()->LoadEndMark(m_hard_disk_mark_folder.c_str());
 }
 
 bool GeartownsCore::FlushHardDisks()
@@ -1404,11 +1437,11 @@ void GeartownsCore::ApplyHardDisks()
         }
 
         m_hard_disk_pending[i] = false;
-        m_scsi->GetDisk(i)->Detach();
+        CloseHardDisk(i);
 
-        if (!m_hard_disk_paths[i].empty())
-            m_scsi->GetDisk(i)->Attach(m_hard_disk_paths[i].c_str(), m_hard_disk_write_protected[i],
-                m_hard_disk_working_paths[i].c_str());
+        if (!m_hard_disk_paths[i].empty() && m_scsi->GetDisk(i)->Attach(m_hard_disk_paths[i].c_str(),
+            m_hard_disk_write_protected[i], m_hard_disk_working_paths[i].c_str()))
+            MarkHardDisk(i);
     }
 }
 
@@ -1599,7 +1632,7 @@ bool GeartownsCore::SaveState(u8* buffer, size_t& size, bool screenshot, bool me
 
     if (!IsValidPointer(buffer))
     {
-        stringstream stream;
+        callback_stream stream(discard_state);
 
         if (!SaveState(stream, size, screenshot, media))
         {
@@ -1674,7 +1707,7 @@ bool GeartownsCore::SaveState(std::ostream& stream, size_t& size, bool screensho
     SerializeMedia(serializer, state_media, GT_SAVESTATE_VERSION);
 
     m_scheduler->SaveState(stream);
-    m_memory->SaveState(stream);
+    m_memory->SaveState(stream, media);
     m_i386->SaveState(stream);
     m_audio->SaveState(stream);
     m_input->SaveState(stream);

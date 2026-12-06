@@ -10,6 +10,8 @@
 
 Geartowns is a very accurate, cross-platform Fujitsu FM Towns emulator written in C++ that runs on Windows, macOS, Linux, BSD and RetroArch, with an embedded MCP server for AI debugging and development.
 
+Read the [Geartowns Wiki](https://github.com/drhelius/Geartowns/wiki) for the full documentation: installation, firmware setup, supported models, game compatibility, step-by-step guides and troubleshooting.
+
 This is an open source project with its ongoing development made possible thanks to the support by these awesome [backers](backers.md). If you find it useful, please consider [sponsoring](https://github.com/sponsors/drhelius).
 
 Don't hesitate to report bugs or ask for new features by [opening an issue](https://github.com/drhelius/Geartowns/issues).

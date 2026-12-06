@@ -28,6 +28,7 @@
 #include <vector>
 #include "defines.h"
 #include "types.h"
+#include "shift_jis.h"
 
 inline u32 utf8_decode_next(const char* text, size_t length, size_t& index)
 {
@@ -138,7 +139,6 @@ inline std::string cp437_to_utf8(const char* text)
     return result;
 }
 
-bool shift_jis_to_utf8(const char* text, std::string& result);
 
 inline std::string legacy_to_utf8(const char* text)
 {

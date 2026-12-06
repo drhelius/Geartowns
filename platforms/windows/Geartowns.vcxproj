@@ -459,7 +459,6 @@
     <ClCompile Include="..\shared\desktop\emu_hard_disk.cpp" />
     <ClCompile Include="..\shared\desktop\emu_memory_card.cpp" />
     <ClCompile Include="..\shared\desktop\single_instance.cpp" />
-    <ClCompile Include="..\shared\desktop\shift_jis.cpp" />
     <ClCompile Include="..\shared\desktop\mcp\mcp_debug_adapter.cpp" />
     <ClCompile Include="..\shared\desktop\mcp\mcp_server.cpp" />
     <ClCompile Include="..\shared\desktop\mcp\mcp_tool_registry.cpp" />
@@ -691,7 +690,6 @@
     <ClInclude Include="..\shared\desktop\keyboard.h" />
     <ClInclude Include="..\shared\desktop\sound_queue.h" />
     <ClInclude Include="..\shared\desktop\single_instance.h" />
-    <ClInclude Include="..\shared\desktop\shift_jis.h" />
     <ClInclude Include="..\shared\desktop\application.h" />
     <ClInclude Include="..\shared\desktop\application_headless.h" />
     <ClInclude Include="..\shared\desktop\backers.h" />

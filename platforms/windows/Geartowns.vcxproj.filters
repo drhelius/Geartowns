@@ -175,9 +175,6 @@
     <ClCompile Include="..\shared\desktop\single_instance.cpp">
       <Filter>desktop</Filter>
     </ClCompile>
-    <ClCompile Include="..\shared\desktop\shift_jis.cpp">
-      <Filter>desktop</Filter>
-    </ClCompile>
     <ClCompile Include="..\shared\desktop\mcp\mcp_debug_adapter.cpp">
       <Filter>desktop</Filter>
     </ClCompile>
@@ -1043,9 +1040,6 @@
       <Filter>desktop</Filter>
     </ClInclude>
     <ClInclude Include="..\shared\desktop\single_instance.h">
-      <Filter>desktop</Filter>
-    </ClInclude>
-    <ClInclude Include="..\shared\desktop\shift_jis.h">
       <Filter>desktop</Filter>
     </ClInclude>
     <ClInclude Include="..\shared\dependencies\json\json.hpp">

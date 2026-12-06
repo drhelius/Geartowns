@@ -35,7 +35,6 @@
 #include "../gui_filedialogs.h"
 #include "../gui_notifications.h"
 #include "../hotkeys.h"
-#include "../shift_jis.h"
 #include "../utils.h"
 #include "gui_debug.h"
 #include "imgui.h"

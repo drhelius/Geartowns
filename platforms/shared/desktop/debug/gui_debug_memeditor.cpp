@@ -26,7 +26,6 @@
 #include "../gui.h"
 #include "../gui_colors.h"
 #include "../hotkeys.h"
-#include "../shift_jis.h"
 #include "gui_debug_memory_provider.h"
 #include "i386/i386.h"
 #include "imgui.h"

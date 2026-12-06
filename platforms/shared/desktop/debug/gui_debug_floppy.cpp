@@ -32,7 +32,6 @@
 #include "../emu_floppy.h"
 #include "../gui.h"
 #include "../gui_colors.h"
-#include "../shift_jis.h"
 #include "../utils.h"
 #include "gui_debug_constants.h"
 #include "gui_debug_memory.h"

@@ -58,7 +58,7 @@ The status reads *Ready* with the set in use, or *Own folder*. It is green for t
 
 ### Libretro
 
-Place the files in a `geartowns` folder inside the frontend's system directory, in a subfolder of it such as `geartowns/fmtowns/`, or as MAME zips such as `geartowns/fmtowns.zip`. The system directory itself is searched the same way when the `geartowns` folder only has a set made for another model, or none for the model a game in the database needs. Content does not load without firmware for the model, and the message names the model.
+Place the files in a `geartowns` folder inside the frontend's system directory, in a subfolder of it such as `geartowns/fmtowns/`, or as MAME zips such as `geartowns/fmtowns.zip`. The core searches the `geartowns` folder first and then the system directory itself, the same way, and picks one of the two when the content loads, before it knows the game. The model a game in the database needs only uses the sets in the place it picked, so keep all the sets together in the `geartowns` folder. Content does not load without firmware for the model, and the message names the model.
 
 ## Files
 

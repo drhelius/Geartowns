@@ -132,7 +132,7 @@ Don't hesitate to report bugs or ask for new features by [opening an issue](http
 
 ### Basic Usage
 - **Firmware**: Geartowns requires the FM Towns system ROMs to run. Use **Emulator → Firmware...** to choose the folder that holds them, with one subfolder or MAME zip per set. See [BIOS_README.md](BIOS_README.md) for the sets each model needs, where to put them and their checksums.
-- **Machine**: **Machine → Model**, **CPU Speed** and **Main RAM** default to **Auto**, which picks:
+- **Machine**: **Emulator → Machine → Model**, **CPU Speed** and **Main RAM** default to **Auto**, which picks:
   - The model, CPU speed and RAM that the game database names for the game.
   - The FM Towns II HG for 1.44 MB floppy disks.
   - The FM Towns (Model 1/2) for other content.
@@ -144,10 +144,10 @@ Don't hesitate to report bugs or ask for new features by [opening an issue](http
 ### Per-Game Settings
 With a game inserted, the settings you change are saved for that game only, and win over the game database:
 
-- **Saved**: **Machine** (model, CPU speed, RAM, FPU, speed mode and MIDI card), **Input → FM Towns Ports**, the CD-ROM **Read Speed**, **Fast Disk Timing** and **Audio → MIDI Out → Game Music**. The menus show them in orange.
+- **Saved**: **Emulator → Machine** (model, CPU speed, RAM, FPU, speed mode and MIDI card), **Input → FM Towns Ports**, the CD-ROM **Read Speed**, **Fast Disk Timing** and **Audio → MIDI Out → Game Music**. The menus show them in orange.
 - **General settings**: with nothing inserted, the same menus change the settings used by every game without its own. Choosing the general value again for a game removes its change.
 - **Disks**: **Keep with This Game**, in the menu of each floppy drive, hard disk and the IC memory card, puts the disk in that drive back each time the game is opened. A hard disk that goes in while the machine is on resets it.
-- **Forget**: **Machine → Forget This Game's Changes** removes the changes and the kept disks.
+- **Forget**: **Emulator → Machine → Forget This Game's Changes** removes the changes and the kept disks.
 - **Multi-disc games**: use an `m3u` playlist, so every disc shares the first one's settings. A disc inserted on its own while the machine is on keeps the current settings until the next reset, unless it has its own or is in the game database.
 
 They are stored in `games.ini`, next to `config.ini`. CDs are recognized by their contents, so renaming or converting an image keeps its settings. Floppies and hard disks are recognized by file name.
@@ -304,7 +304,7 @@ Save states, rewind and run-ahead hold no card data. Loading one undoes the card
 ### MIDI Music
 A few games and music tools play their music through a MIDI card, on a Roland MT-32 or a General MIDI (GS) module.
 
-- **The card**: **Machine → MIDI Card** fits an FMT-402, and a reset applies it. **Auto** fits it only for the software that needs it. Other games with MIDI music offer it in their own options once a card is fitted. The Marty has no slot for one. With a card fitted, many games take their music tempo from it, even without MIDI music.
+- **The card**: **Emulator → Machine → MIDI Card** fits an FMT-402, and a reset applies it. **Auto** fits it only for the software that needs it. Other games with MIDI music offer it in their own options once a card is fitted. The Marty has no slot for one. With a card fitted, many games take their music tempo from it, even without MIDI music.
 - **MT-32**: the built-in synth needs the control and PCM ROMs of an MT-32 or CM-32L, dumped from your own unit. Put them in the `mt32` folder next to `config.ini`, or choose a folder in **Audio → Built-in Synths → MT-32 → ROMs**. They are recognized by their contents.
 - **General MIDI**: the built-in synth needs a sound bank (a SoundFont file, `.sf2` or `.sf3`). Put one in the `soundfonts` folder next to `config.ini`, in the system's usual place, or choose a file in **Audio → Built-in Synths → General MIDI → Sound Bank**.
 - **Outputs**: **Audio → MIDI Out** sends each kind of music to its built-in synth, to an external port, or nowhere. An external port can be a software synth or a real module.

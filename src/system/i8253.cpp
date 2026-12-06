@@ -165,7 +165,7 @@ void I8253::WriteCounter(int index, u8 value, u64 tick)
 
             // The first byte of a new count stops a mode 0 count
             if (counter.mode == 0)
-                counter.counting = false;
+                StopCounting(counter, tick);
 
             break;
     }
@@ -202,11 +202,11 @@ void I8253::WriteControl(u8 value, u64 tick)
 
     u8 mode = (value >> 1) & 0x07;
 
+    StopCounting(counter, tick);
     counter.access = access;
     counter.mode = mode > 5 ? mode - 4 : mode;
     counter.bcd = (value & 0x01) != 0;
     counter.programmed = true;
-    counter.counting = false;
     counter.count_latched = false;
     counter.read_high = false;
     counter.write_high = false;
@@ -348,10 +348,18 @@ void I8253::LoadCount(I8253_Counter& counter, u16 raw, u64 tick)
         counter.hold = tick + 1;
 }
 
+void I8253::StopCounting(I8253_Counter& counter, u64 tick)
+{
+    if (counter.counting)
+        counter.held = GetCount(counter, tick);
+
+    counter.counting = false;
+}
+
 u16 I8253::GetCount(I8253_Counter& counter, u64 tick) const
 {
     if (!counter.counting)
-        return counter.reload;
+        return counter.held;
 
     tick = GetGateTick(counter, tick);
     CommitReload(counter, tick);
@@ -440,6 +448,7 @@ void I8253::Serialize(StateSerializer& serializer, int version)
     for (int i = 0; i < I8253_COUNTER_COUNT; i++)
     {
         G_SERIALIZE(serializer, m_state.counters[i].reload);
+        G_SERIALIZE(serializer, m_state.counters[i].held);
         G_SERIALIZE(serializer, m_state.counters[i].count_latch);
         G_SERIALIZE(serializer, m_state.counters[i].write_latch);
         G_SERIALIZE(serializer, m_state.counters[i].access);

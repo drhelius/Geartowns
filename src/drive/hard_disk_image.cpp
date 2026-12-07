@@ -57,6 +57,8 @@ static const int k_hard_disk_partitions = 10;
 static const u8 k_hard_disk_signature[6] = { 0x95, 0x78, 0x8E, 0x6D, 0x92, 0xCA };
 static const u8 k_hard_disk_boot_header[11] = { 'I', 'P', 'L', '4', 0xEB, 0x4D, 0x06, ' ', ' ', ' ', ' ' };
 static const char k_hard_disk_label[] = "USERDISK";
+static const char k_hard_disk_mark[] = "GEARTOWNS";
+static const u32 k_hard_disk_mark_offset = 0x1F0;
 static const u8 k_hard_disk_ipl[275] =
 {
     0x49, 0x50, 0x4C, 0x34, 0xEB, 0x15, 0x90, 0x48, 0x44, 0x20, 0x49, 0x50, 0x4C, 0x20, 0x56, 0x31,
@@ -165,6 +167,7 @@ static bool FormatImage(FILE* file, u32 blocks)
     u8* table = sectors + k_hard_disk_block_size;
     u8* info = sectors + (2 * k_hard_disk_block_size);
     memcpy(sectors, k_hard_disk_ipl, sizeof(k_hard_disk_ipl));
+    memcpy(sectors + k_hard_disk_mark_offset, k_hard_disk_mark, strlen(k_hard_disk_mark));
     memcpy(table, k_hard_disk_signature, sizeof(k_hard_disk_signature));
     write_u16_le(table + 0x06, k_hard_disk_reserved_blocks);
     write_u32_le(table + 0x0A, blocks - k_hard_disk_reserved_blocks);

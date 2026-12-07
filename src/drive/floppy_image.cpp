@@ -68,6 +68,8 @@ static const FloppyImage_Format k_floppy_blank_format[FLOPPY_BLANK_COUNT] =
 
 static const u8 k_floppy_boot_header[11] = { 'I', 'P', 'L', '4', 0xEB, 0x4D, 0x06, ' ', ' ', ' ', ' ' };
 static const char k_floppy_volume_label[] = "USERDISK";
+static const char k_floppy_mark[] = "GEARTOWNS";
+static const u32 k_floppy_mark_offset = 0x11;
 static const u32 k_floppy_boot_loader_offset = 0x35;
 static const u8 k_floppy_boot_loader[459] =
 {
@@ -416,6 +418,7 @@ u8* FloppyImage::CreateBlank(FloppyImage_Blank type, bool formatted, u32* image_
     {
         u8 header[k_floppy_header_size];
         memset(header, 0, sizeof(header));
+        memcpy(header + k_floppy_mark_offset, k_floppy_mark, strlen(k_floppy_mark));
         header[0x1B] = geometry.media;
         write_u32_le(header + 0x1C, k_floppy_header_size);
         return Build(header, header, k_floppy_header_size, -1, NULL, 0, image_size);
@@ -480,6 +483,10 @@ u8* FloppyImage::CreateBlank(FloppyImage_Blank type, bool formatted, u32* image_
 
     u8* image = CreateFromRaw(raw, geometry.size, image_size);
     SafeDeleteArray(raw);
+
+    if (IsValidPointer(image))
+        memcpy(image + k_floppy_mark_offset, k_floppy_mark, strlen(k_floppy_mark));
+
     return image;
 }
 
@@ -1046,9 +1053,7 @@ u8* FloppyImage::Build(const u8* header, const u8* data, u32 size, int track, co
         return NULL;
 
     memset(image, 0, k_floppy_header_size);
-    memcpy(image, header, 17);
-    image[0x1A] = header[0x1A];
-    image[0x1B] = header[0x1B];
+    memcpy(image, header, 0x1C);
     write_u32_le(image + 0x1C, total);
 
     u32 position = k_floppy_header_size;

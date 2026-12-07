@@ -84,6 +84,7 @@ public:
     void WriteByte(u32 offset, u8 value);
     void SetSectorStatus(u32 header, bool deleted, u8 status);
     bool ReplaceTrack(int track, const u8* sectors, u32 size, u32 rpm);
+    bool ImportRaw(const u8* raw, u32 size);
     FloppyDisk_State* GetState();
     void SaveState(std::ostream& stream, bool media = true);
     void LoadState(std::istream& stream, int version = GT_SAVESTATE_VERSION);

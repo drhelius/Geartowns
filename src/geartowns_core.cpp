@@ -1114,6 +1114,11 @@ void GeartownsCore::SwapFloppies()
         m_fdc->SwapDisks();
 }
 
+bool GeartownsCore::ImportFloppyRaw(int drive, const u8* raw, u32 size)
+{
+    return IsValidPointer(m_fdc) && m_fdc->ImportDiskRaw(drive, raw, size);
+}
+
 FloppyDisk* GeartownsCore::GetFloppy(int drive)
 {
     return IsValidPointer(m_fdc) ? m_fdc->GetDisk(drive) : NULL;

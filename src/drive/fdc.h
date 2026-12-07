@@ -69,6 +69,7 @@ public:
     bool InsertDisk(int drive, const u8* data, u32 size, bool write_protected, u32 base_crc, u32 data_crc = 0, const u8* source = NULL, u32 source_size = 0);
     void EjectDisk(int drive);
     void SwapDisks();
+    bool ImportDiskRaw(int drive, const u8* raw, u32 size);
     FloppyDisk* GetDisk(int drive);
     MB8877* GetMB8877();
     FDC_State* GetState();

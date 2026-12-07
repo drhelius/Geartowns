@@ -229,6 +229,31 @@ bool FloppyDisk::ReplaceTrack(int track, const u8* sectors, u32 size, u32 rpm)
     return true;
 }
 
+bool FloppyDisk::ImportRaw(const u8* raw, u32 size)
+{
+    std::vector<u32> sectors;
+    u32 sector_size = 0;
+
+    if (!m_state.inserted || !FloppyImage::GetRawSectors(m_image, m_state.size, &sectors, &sector_size) ||
+        (sectors.size() * sector_size != size))
+        return false;
+
+    for (size_t i = 0; i < sectors.size(); i++)
+    {
+        const u8* data = raw + (i * sector_size);
+
+        if (memcmp(m_image + sectors[i], data, sector_size) == 0)
+            continue;
+
+        for (u32 j = 0; j < sector_size; j++)
+            WriteByte(sectors[i] + j, data[j]);
+
+        SetSectorStatus(sectors[i] - k_floppy_sector_header_size, false, 0x00);
+    }
+
+    return true;
+}
+
 void FloppyDisk::Identify()
 {
     u32 largest = 0;

@@ -74,6 +74,10 @@ static bool drive_write_protected(int drive);
 static bool write_disk(FloppyDisk* disk, const char* path, bool report_errors = true);
 static bool write_working_copy(int drive, bool report_errors = true);
 static bool mount(int drive, int index, bool discard_changes);
+static bool create_disk(int drive, const char* path, int type, bool formatted, const char* folder, FatVolume_Result* result,
+    bool discard_changes);
+static bool add_disk_files(FloppyDisk* disk, const char* folder, const std::vector<std::string>* files,
+    FatVolume_Result* result, std::vector<u8>* raw);
 
 void emu_floppy_init(void)
 {
@@ -193,60 +197,31 @@ bool emu_floppy_select_disk(int drive, int index, bool discard_changes)
     return index == hosts[drive].entry || mount(drive, index, discard_changes);
 }
 
-// A stale working copy of an earlier blank with the same name would come back, so it goes first
 bool emu_floppy_create_blank(int drive, const char* path, int type, bool formatted, bool discard_changes)
 {
-    if (!valid_drive(drive) || !IsValidPointer(path))
+    return create_disk(drive, path, type, formatted, NULL, NULL, discard_changes);
+}
+
+bool emu_floppy_create_from_folder(int drive, const char* path, int type, const char* folder, FatVolume_Result* result,
+    bool discard_changes)
+{
+    return IsValidPointer(folder) && create_disk(drive, path, type, true, folder, result, discard_changes);
+}
+
+bool emu_floppy_add_files(int drive, const std::vector<std::string>& files, FatVolume_Result* result)
+{
+    if (!valid_drive(drive))
         return false;
 
-    int other = find_file(drive, path);
+    FloppyDisk* disk = emu_get_core()->GetFloppy(drive);
+    std::vector<u8> raw;
 
-    if (other >= 0)
-    {
-        Error("Floppy drive %d is using %s", other + 1, path);
-        return false;
-    }
-
-    if (!discard_changes && !write_working_copy(drive))
+    if (!disk->IsInserted() || disk->IsWriteProtected() || !add_disk_files(disk, NULL, &files, result, &raw) ||
+        !emu_get_core()->ImportFloppyRaw(drive, raw.data(), (u32)raw.size()))
         return false;
 
-    u32 size = 0;
-    u8* image = FloppyImage::CreateBlank((FloppyImage_Blank)type, formatted, &size);
-
-    if (!IsValidPointer(image))
-        return false;
-
-    FloppyDisk disk;
-    bool created = disk.Insert(image, size, false, 0);
-    u32 base_crc = 0;
-
-    if (created && is_raw_name(path) && FloppyImage::GetRawSize(image, size) == 0)
-    {
-        Error("An unformatted disk can only be saved as D77: %s", path);
-        created = false;
-    }
-
-    if (created)
-        created = write_disk(&disk, path);
-
-    if (created)
-    {
-        std::vector<u8> written;
-        MediaFile::ReadFile(path, k_floppy_max_file_size, &written);
-        base_crc = CalculateCRC32(0, written.data(), written.size());
-    }
-
-    SafeDeleteArray(image);
-
-    if (!created)
-        return false;
-
-    std::string working = make_working_path(path, base_crc, 0);
-
-    if (find_file(drive, working) < 0)
-        SDL_RemovePath(working.c_str());
-
-    return emu_floppy_insert(drive, path, discard_changes);
+    rewind_reset();
+    return true;
 }
 
 bool emu_floppy_eject(int drive, bool discard_changes)
@@ -809,4 +784,85 @@ static bool mount(int drive, int index, bool discard_changes)
     host.idle_flush.Reset();
     rewind_reset();
     return true;
+}
+
+// A stale working copy of an earlier blank with the same name would come back, so it goes first
+static bool create_disk(int drive, const char* path, int type, bool formatted, const char* folder, FatVolume_Result* result,
+    bool discard_changes)
+{
+    if (!valid_drive(drive) || !IsValidPointer(path))
+        return false;
+
+    int other = find_file(drive, path);
+
+    if (other >= 0)
+    {
+        Error("Floppy drive %d is using %s", other + 1, path);
+        return false;
+    }
+
+    if (!discard_changes && !write_working_copy(drive))
+        return false;
+
+    u32 size = 0;
+    u8* image = FloppyImage::CreateBlank((FloppyImage_Blank)type, formatted, &size);
+
+    if (!IsValidPointer(image))
+        return false;
+
+    FloppyDisk disk;
+    bool created = disk.Insert(image, size, false, 0);
+    u32 base_crc = 0;
+
+    if (created && IsValidPointer(folder))
+    {
+        std::vector<u8> raw;
+        created = add_disk_files(&disk, folder, NULL, result, &raw) && disk.ImportRaw(raw.data(), (u32)raw.size());
+    }
+
+    if (created && is_raw_name(path) && FloppyImage::GetRawSize(image, size) == 0)
+    {
+        Error("An unformatted disk can only be saved as D77: %s", path);
+        created = false;
+    }
+
+    if (created)
+        created = write_disk(&disk, path);
+
+    if (created)
+    {
+        std::vector<u8> written;
+        MediaFile::ReadFile(path, k_floppy_max_file_size, &written);
+        base_crc = CalculateCRC32(0, written.data(), written.size());
+    }
+
+    SafeDeleteArray(image);
+
+    if (!created)
+        return false;
+
+    std::string working = make_working_path(path, base_crc, 0);
+
+    if (find_file(drive, working) < 0)
+        SDL_RemovePath(working.c_str());
+
+    return emu_floppy_insert(drive, path, discard_changes);
+}
+
+static bool add_disk_files(FloppyDisk* disk, const char* folder, const std::vector<std::string>* files,
+    FatVolume_Result* result, std::vector<u8>* raw)
+{
+    FatVolume volume;
+    std::vector<u32> sectors;
+    u32 sector_size = 0;
+    bool exported = FloppyImage::GetRawSectors(disk->GetImage(), disk->GetImageSize(), &sectors, &sector_size);
+    raw->assign(sectors.size() * sector_size, 0);
+    exported = exported && FloppyImage::ExportRaw(disk->GetImage(), disk->GetImageSize(), raw->data(), (u32)raw->size());
+    bool ok = volume.Open(exported ? raw->data() : NULL, (u32)raw->size(), sector_size) &&
+        (IsValidPointer(folder) ? volume.AddFolder(folder) : volume.AddFiles(*files));
+
+    if (IsValidPointer(result))
+        *result = volume.GetResult();
+
+    return ok;
 }

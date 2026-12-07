@@ -266,6 +266,15 @@ void FDC::SwapDisks()
     ChangeDisk(1);
 }
 
+bool FDC::ImportDiskRaw(int drive, const u8* raw, u32 size)
+{
+    if (drive < 0 || drive >= FDC_DRIVES || !m_disks[drive].ImportRaw(raw, size))
+        return false;
+
+    ChangeDisk(drive);
+    return true;
+}
+
 void FDC::SetINTRQ(bool active)
 {
     m_state.intrq = active;

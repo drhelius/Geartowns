@@ -150,6 +150,16 @@ bool MediaFile::IsDirectory(const char* path)
     return MediaFileNative::IsDirectory(path);
 }
 
+bool MediaFile::IsFolderLink(const char* path)
+{
+#if defined(__LIBRETRO__)
+    if (MediaFileLibretro::HasVfsInterface())
+        return false;
+#endif
+
+    return IsValidPointer(path) && MediaFileNative::IsFolderLink(path);
+}
+
 static MediaFile* open_whole_file(const char* path, u64 max_size, bool allow_empty, u64* size)
 {
     MediaFile* file = MediaFile::OpenFile(path);

@@ -57,6 +57,7 @@ static std::string pending_symbol_path;
 static int dialog_drive = 0;
 static int blank_type = 0;
 static bool blank_formatted = true;
+static std::string blank_folder;
 static bool open_dirty = false;
 static bool open_discard = false;
 static bool open_blank = false;
@@ -78,6 +79,8 @@ static void draw_second_popup(void);
 static int machine_drives(void);
 static void drive_menu(int drive);
 static void changes_menu(void);
+static std::string get_files_error(const FatVolume_Result& result);
+static void notify_files(const FatVolume_Result& result);
 
 void gui_floppy_menu(int drives)
 {
@@ -122,8 +125,12 @@ static void drive_menu(int drive)
     if (ImGui::MenuItem("New Blank Disk...", NULL, false, !loading))
     {
         dialog_drive = drive;
+        blank_folder.clear();
         open_blank = true;
     }
+
+    if (ImGui::MenuItem("New Disk From Folder...", NULL, false, !loading))
+        gui_file_dialog_new_floppy_folder(drive);
 
     if (ImGui::MenuItem("Eject", NULL, false, info.inserted))
         request(drive, Floppy_Action_Eject, NULL, 0);
@@ -146,6 +153,12 @@ static void drive_menu(int drive)
     }
 
     ImGui::Separator();
+
+    if (ImGui::MenuItem("Add Files to Disk...", NULL, false, info.inserted && !info.write_protected && !loading))
+        gui_file_dialog_add_floppy_files(drive);
+
+    if (info.inserted && info.write_protected && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("The disk is write protected.");
 
     if ((info.disk_count > 1) && ImGui::BeginMenu("Disk in Image"))
     {
@@ -292,7 +305,7 @@ void gui_floppy_popups(void)
     {
         open_blank = false;
         gui_dialog_in_use = true;
-        ImGui::OpenPopup("New Blank Disk");
+        ImGui::OpenPopup(blank_folder.empty() ? "New Blank Disk" : "New Disk From Folder");
     }
 
     if (open_quit)
@@ -359,6 +372,33 @@ void gui_floppy_dialog_new_blank(int drive, const char* path)
     request(drive, Floppy_Action_Blank, path, 0);
 }
 
+void gui_floppy_dialog_new_folder(int drive, const char* folder)
+{
+    dialog_drive = drive;
+    blank_folder = folder;
+    open_blank = true;
+}
+
+void gui_floppy_dialog_add_files(int drive, const std::vector<std::string>& files)
+{
+    FatVolume_Result result = FatVolume_Result();
+
+    if (!emu_floppy_add_files(drive, files, &result))
+    {
+        std::string message = get_files_error(result);
+        gui_set_error_message(message.empty() ? "Unable to add the files to the disk." : message.c_str());
+        return;
+    }
+
+    char message[64];
+    char detail[64];
+    snprintf(message, sizeof(message), "%u %s added to floppy drive %d", result.files, result.files == 1 ? "file" : "files",
+        drive + 1);
+    snprintf(detail, sizeof(detail), "%u replaced %s", result.replaced, result.replaced == 1 ? "a file" : "files");
+    gui_notify(gui_NotificationSuccess, ICON_MD_SAVE, message, result.replaced > 0 ? detail : NULL);
+    notify_files(result);
+}
+
 void gui_floppy_open_quit_confirmation(void)
 {
     open_quit = true;
@@ -388,6 +428,7 @@ static bool perform(bool discard_changes)
     bool done = false;
     bool second = false;
     const char* error = "Unable to load the floppy image.";
+    FatVolume_Result files = FatVolume_Result();
     bool floppy_session = !emu_get_core()->GetMedia()->IsReady();
     std::string previous_content = emu_floppy_get_content_path();
 
@@ -404,9 +445,13 @@ static bool perform(bool discard_changes)
             done = emu_floppy_select_disk(pending_drive, pending_index, discard_changes);
             break;
         case Floppy_Action_Blank:
-            done = emu_floppy_create_blank(pending_drive, pending_path.c_str(), blank_type, blank_formatted,
-                discard_changes);
-            error = "Unable to create the blank disk.";
+            if (blank_folder.empty())
+                done = emu_floppy_create_blank(pending_drive, pending_path.c_str(), blank_type, blank_formatted,
+                    discard_changes);
+            else
+                done = emu_floppy_create_from_folder(pending_drive, pending_path.c_str(), blank_type,
+                    blank_folder.c_str(), &files, discard_changes);
+            error = blank_folder.empty() ? "Unable to create the blank disk." : "Unable to create the disk.";
             break;
         case Floppy_Action_Eject:
             done = emu_floppy_eject(pending_drive, discard_changes);
@@ -418,10 +463,15 @@ static bool perform(bool discard_changes)
 
     if (!done)
     {
-        std::string message(error);
+        std::string message = get_files_error(files);
 
-        if (!pending_path.empty())
-            message += "\n" + pending_path;
+        if (message.empty())
+        {
+            message = error;
+
+            if (!pending_path.empty())
+                message += "\n" + pending_path;
+        }
 
         gui_set_error_message(message.c_str());
     }
@@ -455,6 +505,8 @@ static bool perform(bool discard_changes)
 
         if (eject)
             snprintf(message, sizeof(message), "Disk ejected from floppy drive %d", pending_drive + 1);
+        else if ((pending_action == Floppy_Action_Blank) && !blank_folder.empty())
+            snprintf(message, sizeof(message), "Disk created from folder in floppy drive %d", pending_drive + 1);
         else if (pending_action == Floppy_Action_Blank)
             snprintf(message, sizeof(message), "Blank disk created in floppy drive %d", pending_drive + 1);
         else if (second)
@@ -463,6 +515,7 @@ static bool perform(bool discard_changes)
             snprintf(message, sizeof(message), "Disk inserted in floppy drive %d", pending_drive + 1);
 
         gui_notify(gui_NotificationInfo, eject ? ICON_MD_EJECT : ICON_MD_SAVE, message, detail);
+        notify_files(files);
 
         if ((pending_action == Floppy_Action_Insert) && (config_emulator.floppy_changes == config_FloppyChanges_Image) &&
             info.working_path[0] && (strcmp(info.working_path, info.path) != 0))
@@ -488,6 +541,9 @@ static bool perform(bool discard_changes)
 
 static void clear_pending(void)
 {
+    if (pending_action == Floppy_Action_Blank)
+        blank_folder.clear();
+
     pending_action = Floppy_Action_None;
     pending_open = false;
     pending_symbols = false;
@@ -572,21 +628,36 @@ static void draw_discard_popup(void)
 
 static void draw_blank_popup(void)
 {
+    bool folder = !blank_folder.empty();
     gui_center_next_window();
 
-    if (!ImGui::BeginPopupModal("New Blank Disk", NULL, ImGuiWindowFlags_AlwaysAutoResize))
+    if (!ImGui::BeginPopupModal(folder ? "New Disk From Folder" : "New Blank Disk", NULL,
+        ImGuiWindowFlags_AlwaysAutoResize))
         return;
 
-    ImGui::Text("Create a blank disk in floppy drive %d.\n\n", dialog_drive + 1);
+    if (folder)
+    {
+        const char* name = get_filename(blank_folder.c_str());
+        ImGui::Text("Create a disk in floppy drive %d with the files in:", dialog_drive + 1);
+        ImGui::Text("%.40s%s\n\n", name, strlen(name) > 40 ? "..." : "");
+
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", blank_folder.c_str());
+    }
+    else
+        ImGui::Text("Create a blank disk in floppy drive %d.\n\n", dialog_drive + 1);
 
     ImGui::Text("Disk type:");
     ImGui::PushItemWidth(248.0f);
     ImGui::Combo("##blank_type", &blank_type, blank_types);
     ImGui::PopItemWidth();
 
-    ImGui::Checkbox("Formatted", &blank_formatted);
+    if (folder)
+        ImGui::TextDisabled("Formatted FAT12 data disk");
+    else
+        ImGui::Checkbox("Formatted", &blank_formatted);
 
-    if (ImGui::IsItemHovered())
+    if (!folder && ImGui::IsItemHovered())
     {
         ImGui::BeginTooltip();
         ImGui::Text("Formatted disks are empty FAT12 data disks, ready to use.");
@@ -687,4 +758,49 @@ static int machine_drives(void)
 {
     GeartownsCore* core = emu_get_core();
     return emu_is_empty() ? core->GetPendingMachineConfig().floppy_drives : core->GetMachineConfig().floppy_drives;
+}
+
+static std::string get_files_error(const FatVolume_Result& result)
+{
+    char text[160];
+
+    switch (result.error)
+    {
+        case FAT_VOLUME_NOT_FAT:
+            return "This disk has no standard FAT file system.\nFormat it in Towns OS or use a formatted blank disk.";
+        case FAT_VOLUME_FULL:
+            if (result.needed <= result.free)
+                return "The files don't fit on this disk.";
+
+            snprintf(text, sizeof(text), "The files don't fit on this disk.\nThey need %u KB and the disk has %u KB free.",
+                (u32)((result.needed + 1023) / 1024), (u32)(result.free / 1024));
+            return text;
+        case FAT_VOLUME_ROOT_FULL:
+            snprintf(text, sizeof(text), "Too many files for the root folder of this disk.\nIt has room for %u more.",
+                result.free_entries);
+            return text;
+        case FAT_VOLUME_UNREADABLE:
+            return "Unable to read:\n" + result.path;
+        default:
+            return "";
+    }
+}
+
+static void notify_files(const FatVolume_Result& result)
+{
+    char message[64];
+
+    if (result.renamed > 0)
+    {
+        snprintf(message, sizeof(message), "%u %s changed to fit DOS", result.renamed,
+            result.renamed == 1 ? "name was" : "names were");
+        gui_notify(gui_NotificationInfo, ICON_MD_SAVE, message, "Long names and other characters become 8.3 names");
+    }
+
+    if (result.left_out > 0)
+    {
+        snprintf(message, sizeof(message), "%u %s left out", result.left_out,
+            result.left_out == 1 ? "file or folder was" : "files or folders were");
+        gui_notify(gui_NotificationWarning, NULL, message, "Unreadable, not a file, or too deep for DOS");
+    }
 }

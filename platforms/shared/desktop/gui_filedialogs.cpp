@@ -22,6 +22,7 @@
 
 #include <SDL3/SDL.h>
 #include <string>
+#include <vector>
 #include "application.h"
 #include "config.h"
 #include "emu.h"
@@ -55,6 +56,8 @@ enum FileDialogID
     FileDialog_OpenFloppy,
     FileDialog_SaveFloppy,
     FileDialog_NewFloppy,
+    FileDialog_NewFloppyFolder,
+    FileDialog_AddFloppyFiles,
     FileDialog_AttachHardDisk,
     FileDialog_CreateHardDisk,
     FileDialog_InsertMemoryCard,
@@ -81,6 +84,7 @@ enum FileDialogID
 
 static FileDialogID pending_dialog_id = FileDialog_None;
 static std::string pending_dialog_path;
+static std::vector<std::string> pending_dialog_files;
 static bool dialog_active = false;
 static int dialog_floppy_drive = 0;
 static int dialog_hard_disk_id = 0;
@@ -95,11 +99,12 @@ static bool begin_dialog(void);
 static std::string* get_dialog_folder(FileDialogID id);
 static const char* get_dialog_location(FileDialogID id);
 static void remember_dialog_location(FileDialogID id, const char* path);
-static void show_open_file_dialog(FileDialogID id, const SDL_DialogFileFilter* filters, int filter_count);
+static void show_open_file_dialog(FileDialogID id, const SDL_DialogFileFilter* filters, int filter_count,
+    bool allow_many = false);
 static void show_save_file_dialog(FileDialogID id, const SDL_DialogFileFilter* filters, int filter_count);
 static void show_open_folder_dialog(FileDialogID id);
 static void SDLCALL file_dialog_callback(void* userdata, const char* const* filelist, int filter);
-static void process_dialog_result(FileDialogID id, const char* path);
+static void process_dialog_result(FileDialogID id, const char* path, const std::vector<std::string>& files);
 
 void gui_file_dialog_open_rom(void)
 {
@@ -314,6 +319,24 @@ void gui_file_dialog_new_floppy(int drive)
     show_save_file_dialog(FileDialog_NewFloppy, filters, 2);
 }
 
+void gui_file_dialog_new_floppy_folder(int drive)
+{
+    if (!begin_dialog())
+        return;
+
+    dialog_floppy_drive = drive;
+    show_open_folder_dialog(FileDialog_NewFloppyFolder);
+}
+
+void gui_file_dialog_add_floppy_files(int drive)
+{
+    if (!begin_dialog())
+        return;
+
+    dialog_floppy_drive = drive;
+    show_open_file_dialog(FileDialog_AddFloppyFiles, NULL, 0, true);
+}
+
 void gui_file_dialog_attach_hard_disk(int id)
 {
     if (!begin_dialog())
@@ -437,10 +460,12 @@ void gui_file_dialog_process_results(void)
     {
         FileDialogID id = pending_dialog_id;
         std::string path = pending_dialog_path;
+        std::vector<std::string> files = pending_dialog_files;
         pending_dialog_id = FileDialog_None;
         pending_dialog_path.clear();
+        pending_dialog_files.clear();
         remember_dialog_location(id, path.c_str());
-        process_dialog_result(id, path.c_str());
+        process_dialog_result(id, path.c_str(), files);
     }
 
     if (refocus_window)
@@ -486,6 +511,9 @@ static std::string* get_dialog_folder(FileDialogID id)
         case FileDialog_SaveFloppy:
         case FileDialog_NewFloppy:
             return &config_file_dialogs.floppies;
+        case FileDialog_NewFloppyFolder:
+        case FileDialog_AddFloppyFiles:
+            return &config_file_dialogs.floppy_files;
         case FileDialog_AttachHardDisk:
         case FileDialog_CreateHardDisk:
             return &config_file_dialogs.hard_disks;
@@ -547,10 +575,11 @@ static void remember_dialog_location(FileDialogID id, const char* path)
     *folder = location;
 }
 
-static void show_open_file_dialog(FileDialogID id, const SDL_DialogFileFilter* filters, int filter_count)
+static void show_open_file_dialog(FileDialogID id, const SDL_DialogFileFilter* filters, int filter_count,
+    bool allow_many)
 {
     SDL_ShowOpenFileDialog(file_dialog_callback, (void*)(intptr_t)id, application_sdl_window, filters, filter_count,
-        get_dialog_location(id), false);
+        get_dialog_location(id), allow_many);
 }
 
 static void show_save_file_dialog(FileDialogID id, const SDL_DialogFileFilter* filters, int filter_count)
@@ -574,6 +603,11 @@ static void SDLCALL file_dialog_callback(void* userdata, const char* const* file
         return;
 
     FileDialogID id = (FileDialogID)(intptr_t)userdata;
+    pending_dialog_files.clear();
+
+    for (int i = 0; filelist[i]; i++)
+        pending_dialog_files.push_back(filelist[i]);
+
     pending_dialog_id = id;
     pending_dialog_path = filelist[0];
 
@@ -615,7 +649,7 @@ static void SDLCALL file_dialog_callback(void* userdata, const char* const* file
     }
 }
 
-static void process_dialog_result(FileDialogID id, const char* path)
+static void process_dialog_result(FileDialogID id, const char* path, const std::vector<std::string>& files)
 {
     switch (id)
     {
@@ -666,6 +700,12 @@ static void process_dialog_result(FileDialogID id, const char* path)
             break;
         case FileDialog_NewFloppy:
             gui_floppy_dialog_new_blank(dialog_floppy_drive, path);
+            break;
+        case FileDialog_NewFloppyFolder:
+            gui_floppy_dialog_new_folder(dialog_floppy_drive, path);
+            break;
+        case FileDialog_AddFloppyFiles:
+            gui_floppy_dialog_add_files(dialog_floppy_drive, files);
             break;
         case FileDialog_AttachHardDisk:
             gui_hard_disks_dialog_attach(dialog_hard_disk_id, path);

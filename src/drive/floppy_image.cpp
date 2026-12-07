@@ -20,6 +20,7 @@
 #include <new>
 #include <time.h>
 #include "floppy_image.h"
+#include "fat_volume.h"
 #include "../media/crc.h"
 
 struct FloppyImage_Geometry
@@ -489,18 +490,10 @@ void FloppyImage::CopyBootLoader(u8* boot_sector)
 
 void FloppyImage::WriteVolumeLabel(u8* entry)
 {
-    struct tm local;
-    bool valid = get_host_time(time(NULL), false, &local);
-    memset(entry, 0, 32);
-    memset(entry, ' ', 11);
-    memcpy(entry, k_floppy_volume_label, strlen(k_floppy_volume_label));
-    entry[11] = 0x28;
-
-    if (valid && (local.tm_year >= 80))
-    {
-        write_u16_le(entry + 22, (u16)((local.tm_hour << 11) | (local.tm_min << 5) | (local.tm_sec / 2)));
-        write_u16_le(entry + 24, (u16)(((local.tm_year - 80) << 9) | ((local.tm_mon + 1) << 5) | local.tm_mday));
-    }
+    u8 name[11];
+    memset(name, ' ', sizeof(name));
+    memcpy(name, k_floppy_volume_label, strlen(k_floppy_volume_label));
+    FatVolume::WriteEntry(entry, name, 0x28, (s64)time(NULL), 0, 0);
 }
 
 u8* FloppyImage::ReplaceTrack(const u8* image, u32 size, int track, const u8* sectors, u32 sectors_size, u32* image_size)
@@ -532,17 +525,20 @@ u32 FloppyImage::GetRawSize(const u8* image, u32 size)
     return 0;
 }
 
-bool FloppyImage::ExportRaw(const u8* image, u32 size, u8* raw, u32 raw_size)
+bool FloppyImage::GetRawSectors(const u8* image, u32 size, std::vector<u32>* sectors, u32* sector_size)
 {
-    if (GetRawSize(image, size) != raw_size)
+    u32 raw_size = GetRawSize(image, size);
+
+    if (raw_size == 0)
         return false;
 
     u32 header_size = GetHeaderSize(image, size);
     u32 run_size = 0;
     u32 first = GetTrackRun(image, size, header_size, 0, &run_size);
     int count = read_u16_le(image + first + 4);
-    u32 sector_size = read_u16_le(image + first + 14);
-    u32 tracks = raw_size / (count * sector_size);
+    *sector_size = read_u16_le(image + first + 14);
+    u32 tracks = raw_size / (count * *sector_size);
+    sectors->assign(raw_size / *sector_size, 0);
 
     for (u32 track = 0; track < tracks; track++)
     {
@@ -551,11 +547,24 @@ bool FloppyImage::ExportRaw(const u8* image, u32 size, u8* raw, u32 raw_size)
         for (int i = 0; i < count; i++)
         {
             u8 r = image[offset + 2];
-            memcpy(raw + (track * count + r - 1) * sector_size, image + offset + k_floppy_sector_header_size,
-                sector_size);
-            offset += k_floppy_sector_header_size + sector_size;
+            (*sectors)[track * count + r - 1] = offset + k_floppy_sector_header_size;
+            offset += k_floppy_sector_header_size + *sector_size;
         }
     }
+
+    return true;
+}
+
+bool FloppyImage::ExportRaw(const u8* image, u32 size, u8* raw, u32 raw_size)
+{
+    std::vector<u32> sectors;
+    u32 sector_size = 0;
+
+    if (!GetRawSectors(image, size, &sectors, &sector_size) || (sectors.size() * sector_size != raw_size))
+        return false;
+
+    for (size_t i = 0; i < sectors.size(); i++)
+        memcpy(raw + (i * sector_size), image + sectors[i], sector_size);
 
     return true;
 }

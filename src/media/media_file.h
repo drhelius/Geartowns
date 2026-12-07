@@ -39,6 +39,7 @@ public:
     static bool GetFileInfo(const char* path, u64* size, s64* modified);
     static bool Exists(const char* path);
     static bool IsDirectory(const char* path);
+    static bool IsFolderLink(const char* path);
     static bool ReadFile(const char* path, u64 max_size, std::vector<u8>* data, bool allow_empty = false);
     static bool ReadFile(const char* path, u64 max_size, std::string* data, bool allow_empty = false);
     static bool WriteFileAtomic(const char* path, const void* data, u64 size);

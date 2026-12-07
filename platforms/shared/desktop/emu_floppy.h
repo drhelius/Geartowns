@@ -20,7 +20,10 @@
 #ifndef EMU_FLOPPY_H
 #define EMU_FLOPPY_H
 
+#include <string>
+#include <vector>
 #include "geartowns.h"
+#include "drive/fat_volume.h"
 
 #ifdef EMU_FLOPPY_IMPORT
     #define EXTERN
@@ -47,6 +50,9 @@ EXTERN bool emu_floppy_insert(int drive, const char* path, bool discard_changes)
 EXTERN bool emu_floppy_open(const char* path, bool discard_changes, bool* second);
 EXTERN bool emu_floppy_select_disk(int drive, int index, bool discard_changes);
 EXTERN bool emu_floppy_create_blank(int drive, const char* path, int type, bool formatted, bool discard_changes);
+EXTERN bool emu_floppy_create_from_folder(int drive, const char* path, int type, const char* folder, FatVolume_Result* result,
+    bool discard_changes);
+EXTERN bool emu_floppy_add_files(int drive, const std::vector<std::string>& files, FatVolume_Result* result);
 EXTERN bool emu_floppy_eject(int drive, bool discard_changes);
 EXTERN bool emu_floppy_save(int drive);
 EXTERN bool emu_floppy_save_as(int drive, const char* path);

@@ -33,6 +33,7 @@ public:
     static bool GetFileInfo(const char* path, u64* size, s64* modified);
     static bool Exists(const char* path);
     static bool IsDirectory(const char* path);
+    static bool IsFolderLink(const char* path);
     static bool MakeDirectory(const char* path);
 
     virtual bool Open(const char* path, bool writable) override;

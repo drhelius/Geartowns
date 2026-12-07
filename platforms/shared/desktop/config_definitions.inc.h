@@ -270,6 +270,7 @@ static inline void process(config_Operation operation)
     CONFIG_STRING("FileDialogs", "ROM", config_file_dialogs.rom, "");
     CONFIG_STRING("FileDialogs", "States", config_file_dialogs.states, "");
     CONFIG_STRING("FileDialogs", "Floppies", config_file_dialogs.floppies, "");
+    CONFIG_STRING("FileDialogs", "FloppyFiles", config_file_dialogs.floppy_files, "");
     CONFIG_STRING("FileDialogs", "HardDisks", config_file_dialogs.hard_disks, "");
     CONFIG_STRING("FileDialogs", "MemoryCards", config_file_dialogs.memory_cards, "");
     CONFIG_STRING("FileDialogs", "Screenshots", config_file_dialogs.screenshots, "");

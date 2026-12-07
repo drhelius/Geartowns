@@ -20,6 +20,7 @@
 #ifndef FLOPPY_IMAGE_H
 #define FLOPPY_IMAGE_H
 
+#include <vector>
 #include "../common/common.h"
 
 enum FloppyImage_Blank
@@ -57,6 +58,7 @@ public:
     static void WriteVolumeLabel(u8* entry);
     static u8* ReplaceTrack(const u8* image, u32 size, int track, const u8* sectors, u32 sectors_size, u32* image_size);
     static u32 GetRawSize(const u8* image, u32 size);
+    static bool GetRawSectors(const u8* image, u32 size, std::vector<u32>* sectors, u32* sector_size);
     static bool ExportRaw(const u8* image, u32 size, u8* raw, u32 raw_size);
     static int GetZipImageCount(const u8* archive, size_t archive_size);
     static bool ExtractFromZip(const u8* archive, size_t archive_size, int image, u8** data, u32* size, char* name,

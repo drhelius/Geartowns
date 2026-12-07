@@ -133,6 +133,27 @@ bool MediaFileNative::IsDirectory(const char* path)
 #endif
 }
 
+bool MediaFileNative::IsFolderLink(const char* path)
+{
+#if defined(_WIN32)
+    WIN32_FIND_DATAW fd;
+    HANDLE find = FindFirstFileW(utf8_to_wstring(path).c_str(), &fd);
+
+    if (find == INVALID_HANDLE_VALUE)
+        return false;
+
+    FindClose(find);
+    return ((fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) &&
+        ((fd.dwReserved0 == IO_REPARSE_TAG_SYMLINK) || (fd.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT));
+#elif !defined(__LIBRETRO__)
+    struct stat info;
+    return (lstat(path, &info) == 0) && S_ISLNK(info.st_mode);
+#else
+    UNUSED(path);
+    return false;
+#endif
+}
+
 bool MediaFileNative::MakeDirectory(const char* path)
 {
     return create_directory_if_not_exists(path);

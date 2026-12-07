@@ -103,7 +103,7 @@ Don't hesitate to report bugs or ask for new features by [opening an issue](http
 - FM Towns (Model 1/2), 1F/2F, 10F/20F, FM Towns II CX, UX, UG, HG, HR, UR, ME, MA, MX, MF/Fresh, EA, Fresh E, HC and Fresh FS, and FM Towns Marty emulation.
 - CD-ROM drive emulation with `cue/bin`, `iso` and `chd` images, `m3u` disc playlists and disc swapping, with optional compressed images (`zip`).
 - Physical CD-ROM discs on Windows, macOS and Linux.
-- Floppy disk emulation with two drives supporting `d77`, `d88`, `hdm`, `xdf`, `img` and HxC `mfm` images, `m3u` playlists, write protection and optional persistence of disk changes.
+- Floppy disk emulation with two drives supporting `d77`, `d88`, `hdm`, `xdf`, `img` and HxC `mfm` images, `m3u` playlists, write protection, optional persistence of disk changes and disks made from host files and folders.
 - SCSI hard disks on IDs 0-6 with raw and `chd` images, blank disk creation and Towns OS installation.
 - IC memory card slot with raw card images, the JEIDA 4 banked windows, blank card creation and booting from the card.
 - Save states with 5 slots and rewind support.

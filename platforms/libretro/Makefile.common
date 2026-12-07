@@ -51,6 +51,8 @@ SOURCES_CXX :=  $(DEPS_DIR)/bochs_fpu/bochs_fpu.cpp \
                 $(SOURCE_DIR)/drive/floppy_disk.cpp \
                 $(SOURCE_DIR)/drive/floppy_image.cpp \
                 $(SOURCE_DIR)/drive/floppy_set.cpp \
+                $(SOURCE_DIR)/drive/fat_volume.cpp \
+                $(SOURCE_DIR)/drive/dos_fs.cpp \
                 $(SOURCE_DIR)/drive/memory_card.cpp \
                 $(SOURCE_DIR)/i386/i386.cpp \
                 $(SOURCE_DIR)/i386/i386_486.cpp \

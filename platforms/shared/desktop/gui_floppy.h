@@ -20,6 +20,9 @@
 #ifndef GUI_FLOPPY_H
 #define GUI_FLOPPY_H
 
+#include <string>
+#include <vector>
+
 #ifdef GUI_FLOPPY_IMPORT
     #define EXTERN
 #else
@@ -35,6 +38,8 @@ EXTERN bool gui_floppy_is_pending(void);
 EXTERN void gui_floppy_dialog_insert(int drive, const char* path);
 EXTERN void gui_floppy_dialog_save_as(int drive, const char* path);
 EXTERN void gui_floppy_dialog_new_blank(int drive, const char* path);
+EXTERN void gui_floppy_dialog_new_folder(int drive, const char* folder);
+EXTERN void gui_floppy_dialog_add_files(int drive, const std::vector<std::string>& files);
 EXTERN void gui_floppy_open_quit_confirmation(void);
 
 #undef GUI_FLOPPY_IMPORT

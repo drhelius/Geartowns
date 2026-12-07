@@ -157,6 +157,7 @@ const GT_DB_Entry k_game_database[] =
     { 0xC21B99C5, "Alltynex (T-En v1.1)", GT_GAMEDB_CPU_486, GT_MACHINE_MX, 0, 66, 0, 0, 0 },
     { 0xF6B8469F, "ElFish", GT_GAMEDB_HDD | GT_GAMEDB_CPU_486, GT_MACHINE_HR, 4, 20, 0, 0, 0xFF53CE45 }, // HR
     { 0x71570BC6, "Gadget - Invention, Travel, & Adventure", GT_GAMEDB_HDD | GT_GAMEDB_CPU_486, GT_MACHINE_HR, 8, 20, 0, 0, 0x17C3D391 }, // HR, MA recommended
+    { 0x7E931693, "Game Nihonshi - Tenkabito Hideyoshi to Ieyasu", GT_GAMEDB_FLOPPY_REQUIRED | GT_GAMEDB_CPU_486, GT_MACHINE_HR, 4, 20, 0, 0, 0 }, // HR, user disk with JHISTID2 from the CD
     { 0xC2A397F7, "Horde, The", GT_GAMEDB_HDD | GT_GAMEDB_CPU_486, GT_MACHINE_HR, 4, 20, 0, 0, 0x78DBF7F5 }, // HR
     { 0xB63BB04F, "Para Para Paradise (Disc A) (Akane Kouda)", GT_GAMEDB_HDD | GT_GAMEDB_CPU_486 | GT_GAMEDB_FPU, GT_MACHINE_MA, 8, 33, 0, 0, 0 },
     { 0x6DAC7913, "Para Para Paradise (Disc B) (Kyouko Hisakawa)", GT_GAMEDB_HDD | GT_GAMEDB_CPU_486 | GT_GAMEDB_FPU, GT_MACHINE_MA, 8, 33, 0, 0, 0 },

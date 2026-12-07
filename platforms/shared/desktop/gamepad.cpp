@@ -33,6 +33,7 @@ static bool gamepad_shortcut_prev[GT_MAX_GAMEPADS][config_HotkeyIndex_COUNT] = {
 
 static void notify_gamepad(int player, SDL_Gamepad* controller, bool connected);
 static bool is_shortcut_handled_by_lower_port(int controller, int shortcut);
+static bool is_shortcut_held_by_other_port(int controller, int shortcut);
 
 bool gamepad_init(void)
 {
@@ -377,8 +378,6 @@ int gamepad_get_detected(Gamepad_Detected_Info* out_list, int max_count)
 void gamepad_check_shortcuts(int controller)
 {
     SDL_Gamepad* sdl_controller = gamepad_controller[controller];
-    if (!IsValidPointer(sdl_controller))
-        return;
 
     for (int i = 0; i < config_HotkeyIndex_COUNT; i++)
     {
@@ -397,9 +396,17 @@ void gamepad_check_shortcuts(int controller)
         bool was_pressed = gamepad_shortcut_prev[controller][i];
         gamepad_shortcut_prev[controller][i] = button_pressed;
 
-        if (button_pressed && !was_pressed)
+        if (button_pressed == was_pressed)
+            continue;
+
+        bool hold = (hotkey_definitions[i].flags & HOTKEY_FLAG_HOLD) != 0;
+
+        if (hold && is_shortcut_held_by_other_port(controller, i))
+            continue;
+
+        if (button_pressed)
             gui_hotkey((config_HotkeyIndex)i, true);
-        else if (!button_pressed && was_pressed && ((hotkey_definitions[i].flags & HOTKEY_FLAG_HOLD) != 0))
+        else if (hold)
             gui_hotkey((config_HotkeyIndex)i, false);
     }
 }
@@ -427,11 +434,25 @@ bool gamepad_get_button(SDL_Gamepad* controller, int mapping)
 
 static bool is_shortcut_handled_by_lower_port(int controller, int shortcut)
 {
+    if (!IsValidPointer(gamepad_controller[controller]))
+        return false;
+
     for (int i = 0; i < controller; i++)
     {
         if (gamepad_controller[i] == gamepad_controller[controller] &&
             config_input_gamepad_shortcuts[i].gamepad_shortcuts[shortcut] ==
             config_input_gamepad_shortcuts[controller].gamepad_shortcuts[shortcut])
+            return true;
+    }
+
+    return false;
+}
+
+static bool is_shortcut_held_by_other_port(int controller, int shortcut)
+{
+    for (int i = 0; i < GT_MAX_GAMEPADS; i++)
+    {
+        if ((i != controller) && gamepad_shortcut_prev[i][shortcut] && !is_shortcut_handled_by_lower_port(i, shortcut))
             return true;
     }
 

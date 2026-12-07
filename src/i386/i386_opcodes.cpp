@@ -1959,10 +1959,16 @@ bool I386::OPCodes_MOV_Segment_RM()
     if (!LoadSegment(m_instruction.reg, (u16)value, *m_bus_context))
         return false;
 
-    // Outside protected mode the register form loads every segment register through the MOV SS microcode
-    if (m_instruction.reg == I386_SEGMENT_SS || (!m_instruction.memory_operand && m_state.execution_mode != I386_MODE_PROTECTED))
+    // Outside protected mode the register form loads every segment register through the MOV SS microcode, but only a
+    // load of SS holds off the single-step trap (386 DX PRM 9.3.4)
+    if (m_instruction.reg == I386_SEGMENT_SS)
     {
         m_state.interrupt_shadow = I386_SHADOW_MOV_SS;
+        m_state.interrupt_shadow_steps = 2;
+    }
+    else if (!m_instruction.memory_operand && m_state.execution_mode != I386_MODE_PROTECTED)
+    {
+        m_state.interrupt_shadow = I386_SHADOW_STI;
         m_state.interrupt_shadow_steps = 2;
     }
 

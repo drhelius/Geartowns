@@ -5580,7 +5580,7 @@ void DynarecEmitter::EmitMoveToSegment(Instruction& instruction, int index)
     EmitSegmentLoad(c.reg, DR_T4);
 
     if (!c.memory_operand)
-        EmitShadowStart(instruction, index, I386_SHADOW_MOV_SS);
+        EmitShadowStart(instruction, index, I386_SHADOW_STI);
 }
 
 // value in T4, the call keeps it and DR_CPU

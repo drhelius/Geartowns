@@ -91,6 +91,17 @@ static int dialog_hard_disk_id = 0;
 static GT_Machine_Model dialog_firmware_model = GT_MACHINE_MODEL1_2;
 static int dialog_sprite_index = 0;
 static bool pending_refocus_window = false;
+
+struct FileDialogResult
+{
+    FileDialogID id;
+    std::vector<std::string> files;
+    int filter;
+};
+
+static SDL_Mutex* dialog_mutex = NULL;
+static FileDialogResult* finished_dialog = NULL;
+
 #if !defined(__APPLE__)
 static bool was_exclusive_fullscreen = false;
 #endif
@@ -104,6 +115,8 @@ static void show_open_file_dialog(FileDialogID id, const SDL_DialogFileFilter* f
 static void show_save_file_dialog(FileDialogID id, const SDL_DialogFileFilter* filters, int filter_count);
 static void show_open_folder_dialog(FileDialogID id);
 static void SDLCALL file_dialog_callback(void* userdata, const char* const* filelist, int filter);
+static void finish_dialog(void);
+static void complete_dialog(const FileDialogResult& result);
 static void process_dialog_result(FileDialogID id, const char* path, const std::vector<std::string>& files);
 
 void gui_file_dialog_open_rom(void)
@@ -446,6 +459,8 @@ void gui_file_dialog_load_debug_settings(void)
 
 void gui_file_dialog_process_results(void)
 {
+    finish_dialog();
+
     bool refocus_window = pending_refocus_window && !dialog_active;
 
 #if !defined(__APPLE__)
@@ -477,12 +492,19 @@ void gui_file_dialog_process_results(void)
 
 bool gui_file_dialog_is_active(void)
 {
+    finish_dialog();
     return dialog_active;
 }
 
 static bool begin_dialog(void)
 {
-    if (dialog_active)
+    if (dialog_active || (pending_dialog_id != FileDialog_None))
+        return false;
+
+    if (!IsValidPointer(dialog_mutex))
+        dialog_mutex = SDL_CreateMutex();
+
+    if (!IsValidPointer(dialog_mutex))
         return false;
 
     dialog_active = true;
@@ -596,20 +618,48 @@ static void show_open_folder_dialog(FileDialogID id)
 
 static void SDLCALL file_dialog_callback(void* userdata, const char* const* filelist, int filter)
 {
+    FileDialogResult* result = new FileDialogResult();
+    result->id = (FileDialogID)(intptr_t)userdata;
+    result->filter = filter;
+
+    for (int i = 0; filelist && filelist[i]; i++)
+        result->files.push_back(filelist[i]);
+
+    SDL_LockMutex(dialog_mutex);
+    SafeDelete(finished_dialog);
+    finished_dialog = result;
+    SDL_UnlockMutex(dialog_mutex);
+}
+
+static void finish_dialog(void)
+{
+    if (!IsValidPointer(dialog_mutex))
+        return;
+
+    SDL_LockMutex(dialog_mutex);
+    FileDialogResult* result = finished_dialog;
+    finished_dialog = NULL;
+    SDL_UnlockMutex(dialog_mutex);
+
+    if (!IsValidPointer(result))
+        return;
+
+    complete_dialog(*result);
+    delete result;
+}
+
+static void complete_dialog(const FileDialogResult& result)
+{
     dialog_active = false;
     pending_refocus_window = true;
 
-    if (!filelist || !filelist[0])
+    if (result.files.empty())
         return;
 
-    FileDialogID id = (FileDialogID)(intptr_t)userdata;
-    pending_dialog_files.clear();
-
-    for (int i = 0; filelist[i]; i++)
-        pending_dialog_files.push_back(filelist[i]);
-
+    FileDialogID id = result.id;
+    pending_dialog_files = result.files;
     pending_dialog_id = id;
-    pending_dialog_path = filelist[0];
+    pending_dialog_path = result.files[0];
 
     if (id == FileDialog_SaveState)
         append_extension_if_missing(pending_dialog_path, ".state");
@@ -645,7 +695,7 @@ static void SDLCALL file_dialog_callback(void* userdata, const char* const* file
             ends_with_no_case(path, ".hdm") || ends_with_no_case(path, ".img") || ends_with_no_case(path, ".xdf");
 
         if (!named)
-            pending_dialog_path += filter == 1 ? ".hdm" : ".d77";
+            pending_dialog_path += result.filter == 1 ? ".hdm" : ".d77";
     }
 }
 

@@ -498,6 +498,8 @@ bool gui_file_dialog_is_active(void)
 
 static bool begin_dialog(void)
 {
+    finish_dialog();
+
     if (dialog_active || (pending_dialog_id != FileDialog_None))
         return false;
 
@@ -653,7 +655,7 @@ static void complete_dialog(const FileDialogResult& result)
     dialog_active = false;
     pending_refocus_window = true;
 
-    if (result.files.empty())
+    if (result.files.empty() || result.files[0].empty())
         return;
 
     FileDialogID id = result.id;

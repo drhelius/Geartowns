@@ -490,7 +490,7 @@ static bool perform(bool discard_changes)
         {
             emu_reset();
 
-            if (config_emulator.start_paused && !config_debug.debug)
+            if (emu_get_start_paused() && !config_debug.debug)
                 emu_pause();
         }
 

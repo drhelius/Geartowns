@@ -341,6 +341,8 @@ void emu_update(void)
         bool breakpoint_hit = false;
         bool frames_stepped = false;
 
+        runahead_stop();
+
         if (emu_debug_command != Debug_Command_None && !geartowns->IsPaused())
         {
             GeartownsCore::GT_Debug_Run debug_run;
@@ -1436,6 +1438,25 @@ void emu_debug_continue(void)
     emu_resume();
 }
 
+void emu_debug_enable(void)
+{
+    if (config_debug.debug)
+        return;
+
+    config_debug.debug = true;
+    emu_debug_command = Debug_Command_Continue;
+    emu_debug_step_frames_pending = 0;
+
+    if (IsValidPointer(geartowns))
+    {
+        geartowns->GetI386()->ClearRunToBreakpoint();
+        geartowns->GetI386()->ClearBreakpointHit();
+    }
+
+    if (emu_is_paused())
+        emu_debug_break();
+}
+
 void emu_debug_override_start(bool paused)
 {
     debug_start_override = true;
@@ -1447,6 +1468,11 @@ void emu_debug_clear_start_override(void)
     debug_start_override = false;
 }
 
+bool emu_get_start_paused(void)
+{
+    return debug_start_override ? debug_start_override_paused : config_emulator.start_paused;
+}
+
 static void leave_breakpoint(void)
 {
     if (IsValidPointer(geartowns) && config_debug.debug && (emu_debug_command == Debug_Command_None))
@@ -1455,7 +1481,7 @@ static void leave_breakpoint(void)
 
 static void set_debug_start_state(void)
 {
-    bool paused = debug_start_override ? debug_start_override_paused : config_emulator.start_paused;
+    bool paused = emu_get_start_paused();
 
     emu_debug_command = (config_debug.debug && !paused) ? Debug_Command_Continue : Debug_Command_None;
     emu_debug_step_frames_pending = 0;

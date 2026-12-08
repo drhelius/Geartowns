@@ -170,7 +170,12 @@ bool gui_init(void)
         gui_load_bios(gui_bios_path);
 
     if (config_emulator.power_on_startup)
+    {
         emu_power_on();
+
+        if (emu_get_start_paused() && !config_debug.debug)
+            emu_pause();
+    }
 
     gui_debug_init();
     gui_init_menus();
@@ -1208,7 +1213,7 @@ static bool finish_loading_rom(void)
     {
         emu_reset();
 
-        if (config_emulator.start_paused && !config_debug.debug)
+        if (emu_get_start_paused() && !config_debug.debug)
             emu_pause();
     }
 

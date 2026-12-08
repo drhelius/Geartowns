@@ -479,8 +479,8 @@ json McpServer::BuildToolList()
                     {"enum", json::array({"cdrom", "floppy1", "floppy2", "hard_disk0", "hard_disk1", "hard_disk2",
                         "hard_disk3", "hard_disk4", "memory_card"})}
                 }},
-                {"stop_at_start", {{"type", "boolean"}, {"description", "Stop in the debugger before the first "
-                    "instruction; the answer's paused tells. Default: the Start Paused setting."}}}
+                {"stop_at_start", {{"type", "boolean"}, {"description", "Stop before the first instruction, in the "
+                    "debugger when it is on; the answer's paused tells. Default: the Start Paused setting."}}}
             }},
             {"additionalProperties", false}
         }));
@@ -1349,9 +1349,9 @@ json McpServer::BuildToolList()
             {"type", "object"},
             {"properties", {
                 {"file_path", {{"type", "string"}, {"description", "Absolute path."}}},
-                {"stop_at_start", {{"type", "boolean"}, {"description", "When the load starts the machine, stop in "
-                    "the debugger before the first instruction; the answer's paused tells. Default: the Start Paused "
-                    "setting."}}}
+                {"stop_at_start", {{"type", "boolean"}, {"description", "When the load starts or resets the machine, "
+                    "stop before the first instruction, in the debugger when it is on; the answer's paused tells. "
+                    "Default: the Start Paused setting."}}}
             }},
             {"required", json::array({"file_path"})},
             {"additionalProperties", false}

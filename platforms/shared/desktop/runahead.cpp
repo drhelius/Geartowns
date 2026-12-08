@@ -29,6 +29,7 @@ static s16* runahead_audio = NULL;
 static size_t runahead_buffer_size = 0;
 static u8* runahead_ram = NULL;
 static u32 runahead_ram_size = 0;
+static std::vector<I386_CallStackEntry> runahead_call_stack;
 
 static bool ensure_buffer(void);
 static bool save_ram(Memory* memory);
@@ -93,6 +94,8 @@ void runahead_run(int frames, u8* frame_buffer, s16* sample_buffer, int* sample_
         return;
     }
 
+    runahead_call_stack = core->GetI386()->GetDisassemblerCallStack();
+
     // Run the speculative frames with the same input, discarding their audio
     // and MIDI and keeping only the last rendered frame.
     MidiOut* midi = core->GetAudio()->GetMidiOut();
@@ -123,7 +126,10 @@ void runahead_run(int frames, u8* frame_buffer, s16* sample_buffer, int* sample_
         config_emulator.runahead = 0;
     }
     else
+    {
         restore_ram(core->GetMemory());
+        core->GetI386()->SetDisassemblerCallStack(runahead_call_stack);
+    }
 
     midi->SetCapture(capture);
 }

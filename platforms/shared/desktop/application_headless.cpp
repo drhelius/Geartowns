@@ -65,7 +65,6 @@ int application_headless_init(const ApplicationParams& params)
 
     events_update_keyboard_layout();
 
-    config_debug.debug = params.mcp_mode >= 0;
     emu_audio_mute(true);
 
     gui_debug_init();
@@ -80,6 +79,9 @@ int application_headless_init(const ApplicationParams& params)
     emu_apply_boot_device();
     emu_game_apply();
     emu_power_on();
+
+    if (emu_get_start_paused() && !config_debug.debug)
+        emu_pause();
 
     application_load_media(params);
 

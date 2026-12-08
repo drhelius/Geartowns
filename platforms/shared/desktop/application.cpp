@@ -54,7 +54,7 @@
 #endif
 
 static bool running = true;
-static bool paused_when_focus_lost = false;
+static bool paused_by_focus_loss = false;
 static bool window_settings_pending = false;
 static bool window_resizable = true;
 static bool load_ffwd_active = false;
@@ -132,9 +132,6 @@ int application_init(const ApplicationParams& params)
 
     events_update_keyboard_layout();
 
-    if (params.mcp_mode >= 0)
-        config_debug.debug = true;
-
     if (!gui_init())
     {
         Error("Failed to initialize GUI");
@@ -182,7 +179,7 @@ void application_apply_settings(void)
     else
         SDL_DisableScreenSaver();
 
-    paused_when_focus_lost = false;
+    paused_by_focus_loss = false;
     window_settings_pending = !config_emulator.fullscreen;
 
     bool was_fullscreen = (SDL_GetWindowFlags(application_sdl_window) & SDL_WINDOW_FULLSCREEN) != 0;
@@ -770,9 +767,10 @@ static void sdl_events_app(const SDL_Event* event)
         {
             display_use_vsync_if_enabled();
 
-            if (config_emulator.pause_when_inactive && !emu_mcp_is_running() && !paused_when_focus_lost)
+            if (config_emulator.pause_when_inactive && !emu_mcp_is_running() && paused_by_focus_loss)
                 emu_resume();
 
+            paused_by_focus_loss = false;
             break;
         }
 
@@ -785,7 +783,7 @@ static void sdl_events_app(const SDL_Event* event)
 
             if (config_emulator.pause_when_inactive && !emu_mcp_is_running())
             {
-                paused_when_focus_lost = emu_is_paused();
+                paused_by_focus_loss = !emu_is_paused();
                 emu_pause();
             }
 

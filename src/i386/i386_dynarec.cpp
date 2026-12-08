@@ -257,11 +257,12 @@ void I386::CheckDynarecMemory()
     m_dynarec_live_maps_used = 0;
 
     m_dynarec_ram = m_memory->GetWorkingRAM();
-    m_dynarec_page_count = IsValidPointer(m_dynarec_ram) ? (u32)(m_memory->GetWorkingRAMSize() >> 12) : 0;
+    u32 page_count = IsValidPointer(m_dynarec_ram) ? (u32)(m_memory->GetWorkingRAMSize() >> 12) : 0;
+    m_dynarec_page_count = page_count;
     m_dynarec_region_generation = m_memory->GetRegionGeneration();
     m_dynarec_ram_generation = m_memory->GetRAMGeneration();
     SafeDeleteArray(m_dynarec_page_bus);
-    m_dynarec_page_bus_count = IsValidPointer(bus) ? MAX(m_dynarec_page_count, 0x110U) : 0;
+    m_dynarec_page_bus_count = IsValidPointer(bus) ? MAX(page_count, 0x110U) : 0;
 
     if (m_dynarec_page_bus_count != 0)
     {
@@ -269,28 +270,28 @@ void I386::CheckDynarecMemory()
         memcpy(m_dynarec_page_bus, bus, m_dynarec_page_bus_count);
     }
 
-    if (m_dynarec_page_count == 0)
+    if (page_count == 0)
         return;
 
-    m_dynarec_page_blocks = new u32[m_dynarec_page_count];
-    m_dynarec_page_granules = new u64[m_dynarec_page_count * 2];
-    m_dynarec_page_heat = new u8[m_dynarec_page_count];
-    m_dynarec_page_writes = new u16[m_dynarec_page_count];
-    m_dynarec_page_cool = new u16[m_dynarec_page_count];
-    m_dynarec_page_backoff = new u8[m_dynarec_page_count];
-    m_dynarec_page_quiet = new u16[m_dynarec_page_count];
-    m_dynarec_page_overlaps = new u8[m_dynarec_page_count];
-    m_dynarec_page_live = new u16[m_dynarec_page_count];
+    m_dynarec_page_blocks = new u32[page_count];
+    m_dynarec_page_granules = new u64[page_count * 2];
+    m_dynarec_page_heat = new u8[page_count];
+    m_dynarec_page_writes = new u16[page_count];
+    m_dynarec_page_cool = new u16[page_count];
+    m_dynarec_page_backoff = new u8[page_count];
+    m_dynarec_page_quiet = new u16[page_count];
+    m_dynarec_page_overlaps = new u8[page_count];
+    m_dynarec_page_live = new u16[page_count];
     m_dynarec_live_maps = new u64[k_dynarec_live_maps * k_dynarec_live_words * 2];
-    memset(m_dynarec_page_blocks, 0xFF, m_dynarec_page_count * sizeof(u32));
-    memset(m_dynarec_page_live, 0xFF, m_dynarec_page_count * sizeof(u16));
-    memset(m_dynarec_page_granules, 0, m_dynarec_page_count * 2 * sizeof(u64));
-    memset(m_dynarec_page_heat, 0, m_dynarec_page_count);
-    memset(m_dynarec_page_writes, 0, m_dynarec_page_count * sizeof(u16));
-    memset(m_dynarec_page_cool, 0, m_dynarec_page_count * sizeof(u16));
-    memset(m_dynarec_page_backoff, 0, m_dynarec_page_count);
-    memset(m_dynarec_page_quiet, 0, m_dynarec_page_count * sizeof(u16));
-    memset(m_dynarec_page_overlaps, 0, m_dynarec_page_count);
+    memset(m_dynarec_page_blocks, 0xFF, page_count * sizeof(u32));
+    memset(m_dynarec_page_live, 0xFF, page_count * sizeof(u16));
+    memset(m_dynarec_page_granules, 0, page_count * 2 * sizeof(u64));
+    memset(m_dynarec_page_heat, 0, page_count);
+    memset(m_dynarec_page_writes, 0, page_count * sizeof(u16));
+    memset(m_dynarec_page_cool, 0, page_count * sizeof(u16));
+    memset(m_dynarec_page_backoff, 0, page_count);
+    memset(m_dynarec_page_quiet, 0, page_count * sizeof(u16));
+    memset(m_dynarec_page_overlaps, 0, page_count);
 }
 
 // The block's compiled bound first, then near the end of the slice its exact time

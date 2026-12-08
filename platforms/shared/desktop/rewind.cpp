@@ -17,6 +17,8 @@
  *
  */
 
+#include <climits>
+
 #include "emu.h"
 #include "emu_hard_disk.h"
 #include "emu_memory_card.h"
@@ -693,7 +695,10 @@ static void release_storage(void)
 
 static bool grow_slots(void)
 {
-    int new_slots = (slots == 0) ? REWIND_INITIAL_SLOTS : (slots * 2);
+    if (slots > (INT_MAX / 2))
+        return false;
+
+    int new_slots = (slots <= 0) ? REWIND_INITIAL_SLOTS : (slots * 2);
     Rewind_Snapshot* new_snapshots = new (std::nothrow) Rewind_Snapshot[new_slots];
     std::vector<I386_CallStackEntry>* new_call_stacks = new (std::nothrow) std::vector<I386_CallStackEntry>[new_slots];
 

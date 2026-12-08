@@ -778,7 +778,7 @@ void gui_debug_window_paging(void)
                 bool readable = paging && gui_debug_i386_read_page_entry(directory, (u32)i, entry);
                 bool present = readable && (entry & 1) != 0;
                 ImVec4 row = present ? white : gray;
-                char label[16];
+                char label[32];
                 char page_flags[16];
                 snprintf(label, sizeof(label), "%03X##pde%d", i, i);
 

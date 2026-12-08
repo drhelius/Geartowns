@@ -463,7 +463,7 @@ void gui_debug_add_disassembler_bookmark(u32 address, const char* name)
         I386_Disassembler_Record* record = emu_get_core()->GetI386()->GetDisassemblerRecord(address);
 
         if (IsValidPointer(record) && record->name[0] != 0)
-            snprintf(bookmark.name, sizeof(bookmark.name), "%s", record->name);
+            strncpy_fit(bookmark.name, record->name, sizeof(bookmark.name));
         else
             snprintf(bookmark.name, sizeof(bookmark.name), "Bookmark_%08X", address);
     }
@@ -1889,7 +1889,7 @@ static const char* replace_operand_labels(const I386_Disassembler_Record* record
     if (IsValidPointer(operand_label) && config_debug.dis_replace_labels)
     {
         char port_text[8];
-        snprintf(port_text, sizeof(port_text), "0x%02X", port);
+        snprintf(port_text, sizeof(port_text), "0x%02X", (u8)port);
         char* found = strstr(operands, port_text);
 
         if (IsValidPointer(found))
@@ -1915,7 +1915,7 @@ static const char* replace_operand_labels(const I386_Disassembler_Record* record
         record->opcodes[I386OpcodeIndex(record)] == 0xCD)
     {
         char vector_text[8];
-        snprintf(vector_text, sizeof(vector_text), "0x%02X", vector);
+        snprintf(vector_text, sizeof(vector_text), "0x%02X", (u8)vector);
         char* found = strstr(operands, vector_text);
 
         if (IsValidPointer(found))

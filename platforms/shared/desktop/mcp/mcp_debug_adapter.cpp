@@ -2370,8 +2370,8 @@ json DebugAdapter::GetRTCStatus()
     MSM58321::MSM58321_State* state = rtc.GetState();
     const u8* r = state->registers;
     bool hour24 = (r[5] & k_msm58321_24_hour) != 0;
-    char date[16];
-    char time[16];
+    char date[24];
+    char time[24];
     json registers = json::array();
 
     snprintf(date, sizeof(date), "%d%d-%d%d-%d%d", r[12], r[11], r[10] & 0x01, r[9], r[8] & 0x03, r[7]);

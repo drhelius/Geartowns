@@ -919,7 +919,7 @@ static void draw_palette_swatches(const u8 (*colors)[3], int first, bool nibbles
 
 static void draw_centered_digit(const ImVec4& color, int value)
 {
-    char text[4];
+    char text[12];
     snprintf(text, sizeof(text), "%X", value);
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(text).x) * 0.5f);
     ImGui::TextColored(color, "%s", text);

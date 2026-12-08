@@ -639,7 +639,7 @@ static void handle_title(void)
     if ((name[0] == 0) && !emu_is_empty())
         name = get_filename(emu_hard_disk_get_content_path());
 
-    char title[GT_MAX_PATH];
+    char title[GT_MAX_PATH + 128];
     const char* hotkey = config_hotkeys[config_HotkeyIndex_GameFocus].str;
     const char* mouse_hotkey = config_hotkeys[config_HotkeyIndex_MouseCapture].str;
 

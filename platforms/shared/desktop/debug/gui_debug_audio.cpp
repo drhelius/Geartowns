@@ -638,7 +638,7 @@ static void draw_stereo_scope(const char* id, int source, float scale, ImVec2 si
 
 static bool draw_mute_button(const char* id, bool muted, const char* tooltip)
 {
-    char label[32];
+    char label[48];
     snprintf(label, sizeof(label), "%s%s", muted ? ICON_MD_MUSIC_OFF : ICON_MD_MUSIC_NOTE, id);
 
     ImGui::PushFont(gui_material_icons_font);
@@ -659,7 +659,7 @@ static bool draw_mute_button(const char* id, bool muted, const char* tooltip)
 
 static bool draw_solo_button(const char* id, bool solo)
 {
-    char label[32];
+    char label[48];
     snprintf(label, sizeof(label), "%s%s", ICON_MD_STAR, id);
 
     ImGui::PushFont(gui_material_icons_font);
@@ -1008,7 +1008,7 @@ static void draw_frequency(u16 f_number, u8 block, bool active)
 
     int midi = (int)floor(69.0 + 12.0 * log2(hz / 440.0) + 0.5);
     int note = ((midi % 12) + 12) % 12;
-    char name[8];
+    char name[16];
     snprintf(name, sizeof(name), "%s%d", k_debug_note_names[note], midi / 12 - 1);
 
     ImGui::TextColored(active ? orange : gray, "%-4s", name); ImGui::SameLine(0.0f, ImGui::CalcTextSize(" ").x);

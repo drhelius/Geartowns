@@ -109,7 +109,7 @@ void gui_floppy_menu(int drives)
 
 static void drive_menu(int drive)
 {
-    char label[16];
+    char label[24];
     snprintf(label, sizeof(label), "Drive %d", drive + 1);
 
     if (!ImGui::BeginMenu(label))

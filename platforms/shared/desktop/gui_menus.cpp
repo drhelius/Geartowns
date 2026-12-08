@@ -1213,7 +1213,7 @@ static void menu_machine_ram(const GT_Machine_Profile& profile)
         text_width = MAX(text_width, ImGui::CalcTextSize(labels[i]).x);
 
         if (size == ram_mb)
-            snprintf(preview, sizeof(preview), "%s", labels[i]);
+            strncpy_fit(preview, labels[i], sizeof(preview));
     }
 
     if ((ram_mb != GT_MACHINE_AUTO) && (ram_mb != in_use))

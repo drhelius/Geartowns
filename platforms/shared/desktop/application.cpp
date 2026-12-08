@@ -318,8 +318,8 @@ void application_update_title_with_rom(const char* rom)
         return;
     }
 
-    char final_title[256];
-    snprintf(final_title, 256, "%s - %s", WINDOW_TITLE, rom);
+    char final_title[GT_MAX_PATH + 256];
+    snprintf(final_title, sizeof(final_title), "%s - %s", WINDOW_TITLE, rom);
     SDL_SetWindowTitle(application_sdl_window, final_title);
 }
 

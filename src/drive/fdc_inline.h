@@ -131,7 +131,8 @@ INLINE bool FDC::IsSpinning() const
 
 INLINE bool FDC::IsReady(u64 clocks) const
 {
-    return IsSpinning() && clocks >= m_state.ready_clocks[GetSelectedDrive()] && clocks >= m_state.spin_clocks;
+    int drive = GetSelectedDrive();
+    return IsSpinning() && (drive >= 0) && (clocks >= m_state.ready_clocks[drive]) && (clocks >= m_state.spin_clocks);
 }
 
 INLINE bool FDC::IsIndex(u64 clocks) const

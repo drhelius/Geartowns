@@ -576,6 +576,7 @@ public:
     bool CanAcceptMaskableInterrupt() const;
     bool CanAcceptNMI() const;
     u32 EnterExternalInterrupt(u8 vector, GT_Bus_Access_Context& context, int line = -1);
+    u32 EnterNMI(GT_Bus_Access_Context& context);
 
     I386_State* GetState();
     const u32* GetCacheTestRegisters() const;
@@ -1926,6 +1927,7 @@ private:
 };
 
 static const u32 k_i386_poll_max_instructions = 16;
+static const u8 k_i386_nmi_vector = 2;
 static const u32 k_i386_disassembler_pages = 0x100000;
 static const u32 k_i386_disassembler_page_size = 0x1000;
 

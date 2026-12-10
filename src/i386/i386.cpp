@@ -1107,6 +1107,13 @@ u32 I386::EnterExternalInterrupt(u8 vector, GT_Bus_Access_Context& context, int 
     return (u32)clocks;
 }
 
+u32 I386::EnterNMI(GT_Bus_Access_Context& context)
+{
+    u32 clocks = EnterExternalInterrupt(k_i386_nmi_vector, context);
+    m_state.nmi_blocked = true;
+    return clocks;
+}
+
 void I386::CopyState(I386_State& state) const
 {
     state = m_state;

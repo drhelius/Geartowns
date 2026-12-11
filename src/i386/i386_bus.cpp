@@ -753,7 +753,7 @@ u32 I386::LimitBusRepeat(const BusRepeat& repeat, u32 elements, u32 size, bool m
     {
         u32 middle = low + (high - low) / 2;
         u32 row = m_bus_row & ~k_i386_bus_row_stored;
-        u64 fraction = (u32)m_bus_fraction + GetBusRepeatTime(repeat, middle) +
+        u64 fraction = (u32)m_bus_fraction + GetBusRepeatTime(repeat, middle) + (u64)middle * repeat.slow +
             (u64)CountBusRepeatChanges(repeat, middle, size, move, reverse, row) * m_bus.string_row;
         u64 clocks = (u64)middle * iteration + (fraction >> 16);
 
@@ -786,16 +786,21 @@ u32 I386::AddBusRepeat(const BusRepeat& repeat, u32 elements, u32 size, bool mov
     return (u32)(total >> 16);
 }
 
-// Once per CPU access, though Memory may split it into bytes
-void I386::AddBusSlowAccess(u32 physical, u32 size, bool write)
+u32 I386::GetBusSlowAccess(u32 physical, u32 size, bool write) const
 {
     u8 bus_class = m_bus_page_class[physical >> 12];
     int k = write ? 1 : 0;
 
     if (bus_class == GT_BUS_FMR && size > 1)
-        m_bus_fraction += (s32)(m_bus.fmr_word[k] * (size >> 1));
-    else
-        m_bus_fraction += (s32)(m_bus.slow[bus_class][k] * (bus_class == GT_BUS_PCM ? size : 1));
+        return m_bus.fmr_word[k] * (size >> 1);
+
+    return m_bus.slow[bus_class][k] * (bus_class == GT_BUS_PCM ? size : 1);
+}
+
+// Once per CPU access, though Memory may split it into bytes
+void I386::AddBusSlowAccess(u32 physical, u32 size, bool write)
+{
+    m_bus_fraction += (s32)GetBusSlowAccess(physical, size, write);
 }
 
 #if !defined(GT_DISABLE_DYNAREC)

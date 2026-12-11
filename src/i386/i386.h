@@ -773,6 +773,7 @@ private:
         u8 source_class;
         u8 destination_class;
         u64 element[2];
+        u64 slow;
     };
 
     struct BusPortWait
@@ -1340,6 +1341,7 @@ private:
     u32 CountBusRepeatChanges(const BusRepeat& repeat, u32 elements, u32 size, bool move, bool reverse, u32& row) const;
     u32 LimitBusRepeat(const BusRepeat& repeat, u32 elements, u32 size, bool move, bool reverse, u32 budget, u32 iteration) const;
     u32 AddBusRepeat(const BusRepeat& repeat, u32 elements, u32 size, bool move, bool reverse);
+    u32 GetBusSlowAccess(u32 physical, u32 size, bool write) const;
     void AddBusSlowAccess(u32 physical, u32 size, bool write);
     u32 CarryBusTime();
     u32 GetBusPending() const;

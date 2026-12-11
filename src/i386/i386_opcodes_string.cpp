@@ -473,7 +473,12 @@ u32 I386::RunRepeatBatch(u32 budget, u32& clocks)
     if (m_bus_timed)
     {
         PrepareBusRepeat(repeat, source_linear, destination_linear, size, move, reverse, iteration_clocks);
+        repeat.slow = (IsValidPointer(output) ? 0 : GetBusSlowAccess(destination_physical, size, true)) +
+            (move && !IsValidPointer(input) ? GetBusSlowAccess(source_physical, size, false) : 0);
         elements = LimitBusRepeat(repeat, elements, size, move, reverse, budget, iteration_clocks);
+
+        if (repeat.slow != 0)
+            elements = (u32)MIN((u64)elements, MAX((u64)0x40000000 / repeat.slow, (u64)1));
     }
 
     u32 bytes = elements * size;

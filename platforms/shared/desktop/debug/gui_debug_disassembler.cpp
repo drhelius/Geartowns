@@ -55,10 +55,13 @@ struct SymbolRow
 };
 
 static std::vector<DisassemblerLine> disassembler_lines;
+static std::vector<DisassemblerLine> pending_lines;
+static u32 next_line_address = 0;
 static bool lines_valid = false;
 static u32 lines_generation = 0;
 static double lines_time = 0.0;
 static const double k_lines_refresh_seconds = 0.25;
+static const Uint64 k_lines_slice_ns = 500000;
 static u32 lines_symbols_version = 0;
 static bool lines_show_symbols = false;
 static bool lines_show_auto_symbols = false;
@@ -149,6 +152,7 @@ void gui_debug_disassembler_init(void)
 void gui_debug_disassembler_destroy(void)
 {
     disassembler_lines.clear();
+    pending_lines.clear();
     symbol_rows.clear();
 }
 
@@ -166,6 +170,7 @@ void gui_debug_disassembler_reset(void)
 void gui_debug_clear_disassembler(void)
 {
     emu_get_core()->GetI386()->ClearDisassemblerRecords();
+    lines_valid = false;
     decode_ahead_valid = false;
 }
 
@@ -1280,26 +1285,42 @@ static void prepare_drawable_lines(void)
     // The line list only changes with the records, the symbols and the view options
     // Walking the records costs more the more code has run, so new ones wait a little while the machine runs
     double now = ImGui::GetTime();
-    bool due = emu_is_debug_idle() || goto_address_requested || ((now - lines_time) >= k_lines_refresh_seconds);
-    bool rebuild = !lines_valid || (due && (lines_generation != cpu->GetDisassemblerGeneration())) ||
-        (lines_symbols_version != user_symbols_version) || (lines_show_symbols != config_debug.dis_show_symbols) ||
+    bool changed = !lines_valid || (lines_symbols_version != user_symbols_version) ||
+        (lines_show_symbols != config_debug.dis_show_symbols) ||
         (lines_show_auto_symbols != config_debug.dis_show_auto_symbols);
+    bool immediate = changed || emu_is_debug_idle() || emu_is_paused() || goto_address_requested || emu_debug_pc_changed;
+    bool due = immediate || ((now - lines_time) >= k_lines_refresh_seconds);
 
-    if (rebuild)
+    if (changed || next_line_address != 0 || (due && lines_generation != cpu->GetDisassemblerGeneration()))
     {
-        lines_time = now;
         const std::map<u32, I386_Disassembler_Record>& records = cpu->GetDisassemblerRecords();
-        std::map<u32, I386_Disassembler_Record>::const_iterator record;
-
-        lines_valid = true;
-        lines_generation = cpu->GetDisassemblerGeneration();
-        lines_symbols_version = user_symbols_version;
-        lines_show_symbols = config_debug.dis_show_symbols;
-        lines_show_auto_symbols = config_debug.dis_show_auto_symbols;
-        disassembler_lines.clear();
-
-        for (record = records.begin(); record != records.end(); record++)
+        if (next_line_address == 0 || immediate)
         {
+            lines_time = now;
+            next_line_address = 0;
+            lines_valid = true;
+            lines_generation = cpu->GetDisassemblerGeneration();
+            lines_symbols_version = user_symbols_version;
+            lines_show_symbols = config_debug.dis_show_symbols;
+            lines_show_auto_symbols = config_debug.dis_show_auto_symbols;
+            pending_lines.clear();
+            if (pending_lines.capacity() < records.size())
+                pending_lines.reserve(records.size() * 2);
+        }
+
+        std::map<u32, I386_Disassembler_Record>::const_iterator record = records.lower_bound(next_line_address);
+        Uint64 deadline = SDL_GetTicksNS() + k_lines_slice_ns;
+        int batch = 0;
+
+        for (; record != records.end(); record++)
+        {
+            if (!immediate && ++batch == 512)
+            {
+                if (SDL_GetTicksNS() >= deadline)
+                    break;
+                batch = 0;
+            }
+
             if (record->second.name[0] == 0)
                 continue;
 
@@ -1313,7 +1334,7 @@ static void prepare_drawable_lines(void)
                 symbol_line.linear = record->first;
                 symbol_line.breakpoint = false;
                 symbol_line.symbol = true;
-                disassembler_lines.push_back(symbol_line);
+                pending_lines.push_back(symbol_line);
             }
 
             DisassemblerLine line;
@@ -1321,8 +1342,16 @@ static void prepare_drawable_lines(void)
             line.linear = record->first;
             line.breakpoint = false;
             line.symbol = false;
-            disassembler_lines.push_back(line);
+            pending_lines.push_back(line);
         }
+
+        if (record == records.end())
+        {
+            disassembler_lines.swap(pending_lines);
+            next_line_address = 0;
+        }
+        else
+            next_line_address = record->first;
     }
 
     int count = (int)disassembler_lines.size();

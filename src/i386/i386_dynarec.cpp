@@ -53,6 +53,8 @@ static const u32 k_dynarec_incoming = GT_DYNAREC_MAX_BLOCKS * 4;
 static const u32 k_dynarec_default_threshold = 8;
 static const u32 k_dynarec_default_block_limit = 64;
 static const u32 k_dynarec_frame_compiles = 500;
+static const u32 k_dynarec_paged_compiles = 100;
+static const u32 k_dynarec_paged_threshold = 64;
 static const u32 k_dynarec_pressure_compiles = 100;
 static const u32 k_dynarec_pressure_frames = 64;
 static const u32 k_dynarec_pressure_threshold = 32;
@@ -640,6 +642,10 @@ bool I386::IsDynarecBlockStart(const u8* host, u32 eip, u64 key) const
 // Only main RAM and ROM pages are compiled, everything else runs in the interpreter
 NO_INLINE void I386::CompileDynarecBlock(DynarecBlock& block, u32 available)
 {
+    if (m_dynarec_frame_compiles >= k_dynarec_paged_compiles && (block.key & k_dynarec_key_paging) != 0 &&
+        block.hits < k_dynarec_paged_threshold)
+        return;
+
     u32 page = k_dynarec_none;
 
     if (block.host >= m_dynarec_ram && block.host < m_dynarec_ram + ((size_t)m_dynarec_page_count << 12))

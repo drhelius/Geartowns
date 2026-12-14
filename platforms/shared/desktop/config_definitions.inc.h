@@ -487,6 +487,14 @@ static void sync_shader_preset_parameter_defaults(void);
 static void before_read(int file_version)
 {
     migrate(file_version);
+
+    if (!config_ini_data["Hotkeys"].has("PasteKeystrokesScancode") &&
+        (read_int("Hotkeys", "VideoRecordingScancode", 0) == SDL_SCANCODE_V) &&
+        (read_int("Hotkeys", "VideoRecordingMod", 0) == (HOTKEY_PRIMARY_KMOD | SDL_KMOD_SHIFT)))
+    {
+        config_ini_data["Hotkeys"].remove("VideoRecordingScancode");
+        config_ini_data["Hotkeys"].remove("VideoRecordingMod");
+    }
 }
 
 static void after_read(int file_version)

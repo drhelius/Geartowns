@@ -2108,8 +2108,8 @@ static void menu_input(void)
             }
             else
             {
-                if (ImGui::MenuItem("Paste as Keystrokes", NULL, false, !emu_is_empty() &&
-                    input_macro_get_owner() == Input_Macro_Owner_None))
+                if (ImGui::MenuItem("Paste as Keystrokes", config_hotkeys[config_HotkeyIndex_PasteKeystrokes].str,
+                    false, !emu_is_empty() && input_macro_get_owner() == Input_Macro_Owner_None))
                     gui_action_paste_keystrokes();
 
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))

@@ -376,6 +376,9 @@ void gui_hotkey(config_HotkeyIndex hotkey, bool pressed)
     case config_HotkeyIndex_KeyMapping:
         gui_action_toggle_key_mapping();
         break;
+    case config_HotkeyIndex_PasteKeystrokes:
+        gui_action_paste_keystrokes();
+        break;
     case config_HotkeyIndex_DebugStepOver:
         if (config_debug.debug)
             emu_debug_step_over();

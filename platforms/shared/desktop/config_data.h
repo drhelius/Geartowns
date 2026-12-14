@@ -272,6 +272,7 @@ enum config_HotkeyIndex
     config_HotkeyIndex_MouseCapture,
     config_HotkeyIndex_KeyboardMapper,
     config_HotkeyIndex_KeyMapping,
+    config_HotkeyIndex_PasteKeystrokes,
     config_HotkeyIndex_Fullscreen,
     config_HotkeyIndex_ShowMainMenu,
     config_HotkeyIndex_OpenROM,

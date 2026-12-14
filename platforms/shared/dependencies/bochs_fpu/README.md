@@ -24,7 +24,7 @@ Licenses:
 
 - SoftFloat 3e: BSD-3, see `COPYING.txt`;
 - the `fpu` files: extensions to SoftFloat 2b written for Bochs, under the SoftFloat 2b notice kept in each file;
-- `fpu_trans.h`: LGPLv2.1 or later, see `COPYING.LESSER`.
+- `fpu_trans.h`: LGPL version 2 or later, as stated in the header. `COPYING.LESSER` contains version 2.1.
 
 ## Changes
 

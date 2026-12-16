@@ -324,6 +324,11 @@ public:
         return IsValidPointer(m_server) && m_server->IsRunning();
     }
 
+    McpAudio& GetAudio()
+    {
+        return m_server->GetAudio();
+    }
+
     int GetTransportMode() const
     {
         return (int)m_transport_mode;

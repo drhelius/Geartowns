@@ -260,7 +260,18 @@ void gui_debug_window_rf5c68(void)
 
     draw_rf5c68_channels(rf5c68, buffers, audio->GetFrameSamples() / 2);
 
-    ImGui::NewLine(); ImGui::TextColored(cyan, "WAVE RAM"); ImGui::Separator();
+    ImGui::NewLine(); ImGui::TextColored(cyan, "WAVE RAM"); ImGui::SameLine();
+
+    float legend_width = ImGui::CalcTextSize("PLAY POSITION").x + ImGui::GetStyle().ItemSpacing.x +
+        ImGui::CalcTextSize("LOOP START").x;
+    float offset = ImGui::GetContentRegionAvail().x - legend_width;
+
+    if (offset > 0.0f)
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offset);
+
+    ImGui::TextColored(green, "PLAY POSITION"); ImGui::SameLine();
+    ImGui::TextColored(yellow, "LOOP START");
+    ImGui::Separator();
 
     ImGui::PopFont();
 
@@ -1228,8 +1239,7 @@ static void draw_wave_ram(RF5C68* rf5c68)
 
     ImPlot::PopStyleVar();
 
-    ImGui::TextColored(green, "PLAY POSITION"); ImGui::SameLine();
-    ImGui::TextColored(yellow, "LOOP START");
+    ImGui::NewLine();
     ImGui::PopFont();
 }
 

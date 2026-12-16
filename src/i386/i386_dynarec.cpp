@@ -1240,7 +1240,7 @@ uintptr_t I386::DynarecStep(I386* cpu, uintptr_t check, uintptr_t native_clocks,
 
     // A shadow the instruction started, such as a real mode load of a data segment register, leaves the block while
     // an interrupt is pending in the slice. Otherwise the next instruction counts it down
-    if (step.end_batch || context.end_batch || cpu->m_state.halted || cpu->m_state.shutdown ||
+    if (step.end_batch || step.exception || context.end_batch || cpu->m_state.halted || cpu->m_state.shutdown ||
         !step.instruction_completed || cpu->m_state.repeat.active ||
         (cpu->m_state.interrupt_shadow_steps != 0 && cpu->m_dynarec_interrupt_pending) ||
         cpu->m_dynarec_dirty || context.wait_cycles != cpu->m_dynarec_wait || !fits ||

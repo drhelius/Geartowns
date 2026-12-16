@@ -187,14 +187,18 @@ bool I386::OPCodes0F_CMPXCHG8B()
     GT_Bus_Access_Context& context = *m_bus_context;
     int segment = m_instruction.segment;
     u32 low_offset = m_instruction.effective_offset;
-    u32 high_offset = Truncate(low_offset + 4, m_instruction.address_size * 8);
+    u32 linear = 0;
 
-    if (!CheckMemoryAccess(segment, low_offset, 4, true, context))
+    if (!LogicalToLinear(segment, low_offset, 8, true, false, linear))
         return false;
 
-    if (!CheckMemoryAccess(segment, high_offset, 4, true, context))
+    if (!CheckLinearAccess(linear, 8, true, context))
         return false;
 
+    if (unlikely(m_alignment_check) && (linear & 7) != 0)
+        return RaiseException(17, I386_EXCEPTION_FAULT, true, 0);
+
+    u32 high_offset = low_offset + 4;
     u32 low = 0;
     u32 high = 0;
 

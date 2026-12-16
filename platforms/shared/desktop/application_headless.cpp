@@ -54,7 +54,7 @@ int application_headless_init(const ApplicationParams& params)
         return 1;
     }
 
-    if (!emu_init())
+    if (!emu_init(false))
     {
         Error("Failed to initialize emulator");
         return 2;
@@ -64,8 +64,6 @@ int application_headless_init(const ApplicationParams& params)
         emu_override_boot_device(params.boot_device);
 
     events_update_keyboard_layout();
-
-    emu_audio_mute(true);
 
     gui_debug_init();
 

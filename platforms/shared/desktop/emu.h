@@ -144,11 +144,12 @@ EXTERN bool emu_frame_stale;
 EXTERN u32 emu_machine_generation;
 EXTERN bool emu_video_recording_frame_pending;
 EXTERN u64 emu_debug_breakpoint_stops;
+EXTERN bool emu_host_audio_enabled;
 EXTERN bool emu_audio_sync;
 EXTERN bool emu_audio_rate_control;
 EXTERN float emu_audio_ratio;
 
-EXTERN bool emu_init(void);
+EXTERN bool emu_init(bool host_audio = true);
 EXTERN void emu_destroy(void);
 EXTERN void emu_update(void);
 EXTERN void emu_load_media_async(const char* file_path);

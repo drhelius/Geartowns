@@ -145,7 +145,7 @@ static void debug_hires_buffer_info(int page, Emu_Debug_Buffer_Info& info);
 static void stop_physical_cdrom_after_error(void);
 #endif
 
-bool emu_init(void)
+bool emu_init(bool host_audio)
 {
     size_t frame_buffer_size = (size_t)GT_MAX_FRAME_BUFFER_WIDTH * GT_MAX_FRAME_BUFFER_HEIGHT * 4;
     emu_frame_buffer = new (std::nothrow) u8[frame_buffer_size];
@@ -184,8 +184,13 @@ bool emu_init(void)
     update_hard_disk_marks();
     emu_floppy_init();
 
-    sound_queue_init();
-    emu_midi_init();
+    emu_host_audio_enabled = host_audio;
+    if (emu_host_audio_enabled)
+    {
+        sound_queue_init();
+        emu_midi_init();
+    }
+
     emu_synth_init();
 
     for (int i = 0; i < 5; i++)
@@ -1164,6 +1169,9 @@ void emu_audio_reset(void)
 
 void emu_audio_restart(void)
 {
+    if (!emu_host_audio_enabled)
+        return;
+
     sound_queue_stop();
 
     if (audio_enabled)

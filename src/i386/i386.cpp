@@ -1650,10 +1650,10 @@ bool I386::CausesDoubleFault(u8 first, u8 second) const
     bool second_contributory = second == 0 || second == 9 || (second >= 10 && second <= 13);
 
     if (first == 14)
-        return second_contributory;
+        return second_contributory || (m_i486 && second == 14);
 
     // Unlike Intel's table, a #PF while delivering #TS is a double fault on the 386, other contributory faults are not
-    return first_contributory && (second_contributory || (first == 10 && second == 14));
+    return first_contributory && (second_contributory || (!m_i486 && first == 10 && second == 14));
 }
 
 bool I386::DeliverException(const I386_Pending_Exception& exception, u32 return_eip,
@@ -1707,7 +1707,7 @@ bool I386::DeliverException(const I386_Pending_Exception& exception, u32 return_
         memset(&m_exception, 0, sizeof(m_exception));
 
         // A #PF while delivering #PF shuts the 386 down instead of raising #DF
-        if (current.vector == 8 || (current.vector == 14 && next.vector == 14))
+        if (current.vector == 8 || (!m_i486 && current.vector == 14 && next.vector == 14))
         {
             if (unlikely(m_trace_logger->IsEventEnabled(TRACE_CPU_INTERRUPT, TRACE_CPU_INTERRUPT_SHUTDOWN)))
                 TraceException(TRACE_CPU_INTERRUPT_SHUTDOWN, current, current_return_eip, next.vector);

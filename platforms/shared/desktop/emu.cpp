@@ -175,6 +175,7 @@ bool emu_init(bool host_audio)
     if (!IsValidPointer(geartowns))
     {
         Error("Unable to allocate Geartowns core");
+        destroy_debug();
         SafeDeleteArray(emu_frame_buffer);
         SafeDeleteArray(audio_buffer);
         return false;
@@ -215,6 +216,7 @@ bool emu_init(bool host_audio)
         emu_midi_destroy();
         sound_queue_destroy();
         SafeDelete(geartowns);
+        destroy_debug();
         SafeDeleteArray(audio_buffer);
         SafeDeleteArray(emu_frame_buffer);
         return false;

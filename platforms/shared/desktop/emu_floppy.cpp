@@ -40,6 +40,7 @@ struct Floppy_Entry
     std::string path;
     int image;
     int disk;
+    u32 crc;
     std::string name;
 };
 
@@ -67,7 +68,7 @@ static bool build_entries(const char* path, std::vector<Floppy_Entry>& entries);
 static bool add_file_entries(const char* path, std::vector<Floppy_Entry>& entries);
 static int find_boot_entry(const std::vector<Floppy_Entry>& entries);
 static bool insert_entries(int drive, const std::vector<Floppy_Entry>& entries, int index, bool discard_changes);
-static std::string make_working_path(const char* source_path, u32 base_crc, int copy);
+static std::string make_working_path(const char* source_path, u32 base_crc, int member, int disk);
 static bool is_raw_name(const char* path);
 static bool can_write_image(const char* path, const std::vector<u8>& file);
 static bool drive_write_protected(int drive);
@@ -273,6 +274,7 @@ bool emu_floppy_save_as(int drive, const char* path)
     entry.path = path;
     entry.image = 0;
     entry.disk = 0;
+    entry.crc = disk->GetBaseCRC();
     entry.name = get_filename(path);
     host.entries.clear();
     host.entries.push_back(entry);
@@ -562,6 +564,7 @@ static bool add_file_entries(const char* path, std::vector<Floppy_Entry>& entrie
         entry.path = path;
         entry.image = disk.image;
         entry.disk = disk.disk;
+        entry.crc = disk.crc;
         entry.name = get_filename(disk.images > 1 ? disk.member.c_str() : path) + FloppySet::GetDiskLabel(disk);
         entries.push_back(entry);
     }
@@ -596,7 +599,7 @@ static bool insert_entries(int drive, const std::vector<Floppy_Entry>& entries, 
     return true;
 }
 
-static std::string make_working_path(const char* source_path, u32 base_crc, int copy)
+static std::string make_working_path(const char* source_path, u32 base_crc, int member, int disk)
 {
     char directory[GT_MAX_PATH];
 
@@ -618,8 +621,10 @@ static std::string make_working_path(const char* source_path, u32 base_crc, int 
     char path[GT_MAX_PATH];
     get_filename_without_extension(source_path, name, sizeof(name));
 
-    if (copy > 0)
-        snprintf(file_name, sizeof(file_name), "%s.%08X.%d.geartowns.d77", name, base_crc, copy);
+    if (member > 0)
+        snprintf(file_name, sizeof(file_name), "%s.%08X.%d.%d.geartowns.d77", name, base_crc, member, disk);
+    else if (disk > 0)
+        snprintf(file_name, sizeof(file_name), "%s.%08X.%d.geartowns.d77", name, base_crc, disk);
     else
         snprintf(file_name, sizeof(file_name), "%s.%08X.geartowns.d77", name, base_crc);
 
@@ -741,11 +746,26 @@ static bool mount(int drive, int index, bool discard_changes)
     bool in_place = (changes == config_FloppyChanges_Image) && can_write_image(entry.path.c_str(), file);
     bool use_copy = (changes != config_FloppyChanges_Off) && !in_place;
 
-    int number = FloppyImage::HasEarlierCopy(file.data(), (u32)file.size(), entry.disk) ? entry.disk + 1 : 0;
     std::string working = in_place ? entry.path : std::string();
 
     if (use_copy)
-        working = make_working_path(entry.path.c_str(), base_crc, number);
+    {
+        int member = 0;
+
+        for (int i = 0; (entry.image > 0) && (i < index); i++)
+        {
+            const Floppy_Entry& earlier = host.entries[i];
+
+            if ((earlier.image < entry.image) && (earlier.crc == base_crc) && (earlier.path == entry.path))
+            {
+                member = entry.image + 1;
+                break;
+            }
+        }
+
+        bool repeated = (member > 0) || FloppyImage::HasEarlierCopy(file.data(), (u32)file.size(), entry.disk);
+        working = make_working_path(entry.path.c_str(), base_crc, member, repeated ? entry.disk + 1 : 0);
+    }
 
     other = find_file(drive, working);
 
@@ -841,7 +861,7 @@ static bool create_disk(int drive, const char* path, int type, bool formatted, c
     if (!created)
         return false;
 
-    std::string working = make_working_path(path, base_crc, 0);
+    std::string working = make_working_path(path, base_crc, 0, 0);
 
     if (find_file(drive, working) < 0)
         SDL_RemovePath(working.c_str());

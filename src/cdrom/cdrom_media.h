@@ -41,6 +41,7 @@ public:
     void Reset();
     bool IsReady();
     u32 GetCRC();
+    bool GetStateCRC(u32* crc) const;
     u32 GetVolumeKey();
     const char* GetFilePath();
     const char* GetFileDirectory();

@@ -80,6 +80,7 @@ public:
     const u8* GetData() const;
     int GetSize() const;
     u32 GetCRC() const;
+    bool GetStateCRC(u32* crc) const;
     const GT_DB_Entry* GetGameDBEntry() const;
     const MediaFileInfo& GetMediaInfo() const;
 

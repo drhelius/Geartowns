@@ -68,6 +68,7 @@ public:
     const char* GetFileExtension();
     TableOfContents* GetTOC();
     u32 GetCRC();
+    bool GetStateCRC(u32* crc) const;
     u32 GetVolumeKey();
     u32 GetCurrentSector();
     void SetCurrentSector(u32 sector);
@@ -80,6 +81,8 @@ protected:
     void InitTrack(Track& track);
     void CheckVolumeDescriptor(u32 sector, const u8* data);
     void CalculateCRC();
+    bool CalculateAudioCRC();
+    virtual bool ReadAudioCRCSector(u32 lba, s16* samples);
     virtual bool ReadCRCSector(u32 lba, u8* buffer);
     s32 FindSamplesTrack(u32 lba, const s16* buffer);
     bool SetTotalLength();
@@ -93,6 +96,8 @@ protected:
     char m_file_extension[512];
     u32 m_current_sector;
     u32 m_crc;
+    u32 m_state_crc;
+    bool m_state_crc_valid;
     u32 m_volume_key;
 };
 

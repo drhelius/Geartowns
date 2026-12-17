@@ -2868,10 +2868,7 @@ static bool disk_insert(unsigned index, int drive)
         drive_entry[DISK_DRIVE_CDROM] = loaded ? (int)index : -1;
 
         if (loaded)
-        {
-            image.crc = core->GetMedia()->GetCRC();
-            image.crc_known = true;
-        }
+            image.crc_known = core->GetMedia()->GetStateCRC(&image.crc);
 
         return loaded;
     }
@@ -2991,9 +2988,11 @@ static bool mount_state_media(const GT_SaveState_Media& media)
     for (int i = 0; i < DISK_DRIVE_COUNT; i++)
         entries[i] = drive_entry[i];
 
+    u32 disc_crc = 0;
+
     if (!media.cdrom_inserted)
         entries[DISK_DRIVE_CDROM] = -1;
-    else if (!core->GetMedia()->IsReady() || core->GetMedia()->GetCRC() != media.cdrom_crc)
+    else if (!core->GetMedia()->GetStateCRC(&disc_crc) || disc_crc != media.cdrom_crc)
     {
         entries[DISK_DRIVE_CDROM] = find_cdrom_entry(media.cdrom_crc);
 
@@ -3090,8 +3089,7 @@ static bool get_cdrom_crc(const char* path, u32* crc)
     if (!media.LoadFromFile(path, false))
         return false;
 
-    *crc = media.GetCRC();
-    return true;
+    return media.GetStateCRC(crc);
 }
 
 static void register_disk_control(void)

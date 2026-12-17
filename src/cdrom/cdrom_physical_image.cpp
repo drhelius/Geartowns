@@ -314,6 +314,11 @@ bool CdRomPhysicalImage::ReadTOC()
     return true;
 }
 
+bool CdRomPhysicalImage::ReadAudioCRCSector(u32 lba, s16* samples)
+{
+    return m_drive.ReadRawSector2352(lba, (u8*)samples, true, false);
+}
+
 bool CdRomPhysicalImage::ReadCRCSector(u32 lba, u8* buffer)
 {
     if (ReadDataSector(lba, buffer))

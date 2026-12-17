@@ -52,6 +52,18 @@ void Media::Reset()
     m_cdrom_media->Reset();
 }
 
+bool Media::GetStateCRC(u32* crc) const
+{
+    if (!IsReady())
+        return false;
+
+    if (IsCDROM())
+        return m_cdrom_media->GetStateCRC(crc);
+
+    *crc = GetCRC();
+    return true;
+}
+
 bool Media::IsCdRomName(const char* path)
 {
     return ends_with_no_case(path, ".cue") || ends_with_no_case(path, ".chd") || ends_with_no_case(path, ".iso");

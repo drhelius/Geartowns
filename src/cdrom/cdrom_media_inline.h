@@ -34,6 +34,11 @@ INLINE bool CdRomMedia::IsReady()
     }
 }
 
+INLINE bool CdRomMedia::GetStateCRC(u32* crc) const
+{
+    return IsValidPointer(m_current_image) && m_current_image->GetStateCRC(crc);
+}
+
 INLINE u32 CdRomMedia::GetCRC()
 {
     if (IsValidPointer(m_current_image))

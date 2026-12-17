@@ -20,6 +20,7 @@
 #include <string>
 #include <algorithm>
 #include "cdrom_image.h"
+#include "cdrom_audio.h"
 #include "../media/crc.h"
 
 CdRomImage::CdRomImage()
@@ -66,6 +67,8 @@ void CdRomImage::Reset()
     m_file_extension[0] = 0;
     m_current_sector = 0;
     m_crc = 0;
+    m_state_crc = 0;
+    m_state_crc_valid = false;
     m_volume_key = 0;
 }
 
@@ -167,6 +170,15 @@ void CdRomImage::CheckVolumeDescriptor(u32 sector, const u8* data)
         m_volume_key = CalculateCRC32(CalculateCRC32(0, data + 40, 32), data + 813, 17);
 }
 
+bool CdRomImage::GetStateCRC(u32* crc) const
+{
+    if (!m_state_crc_valid)
+        return false;
+
+    *crc = m_state_crc;
+    return true;
+}
+
 u32 CdRomImage::GetCurrentSector()
 {
     return m_current_sector;
@@ -213,6 +225,8 @@ void CdRomImage::InitTrack(Track& track)
 void CdRomImage::CalculateCRC()
 {
     m_crc = 0;
+    m_state_crc = 0;
+    m_state_crc_valid = false;
     m_volume_key = 0;
     s32 track_index = -1;
 
@@ -225,28 +239,95 @@ void CdRomImage::CalculateCRC()
         }
     }
 
+    u32 current_sector = m_current_sector;
+
     if (track_index < 0)
     {
-        Log("No data tracks found for CRC calculation");
+        m_state_crc_valid = CalculateAudioCRC();
+        m_current_sector = current_sector;
         return;
     }
 
     const Track& track = m_toc.tracks[(size_t)track_index];
     u32 sectors = (track.sector_count > 1) ? MIN((u32)64, track.sector_count - 1) : 0;
-    u32 current_sector = m_current_sector;
     u8 buffer[2048];
 
     for (u32 i = 1; i <= sectors; i++)
     {
         if (!ReadCRCSector(track.start_lba + i, buffer))
-            break;
+        {
+            m_current_sector = current_sector;
+            return;
+        }
 
         m_crc = CalculateCRC32(m_crc, buffer, sizeof(buffer));
         CheckVolumeDescriptor(i, buffer);
     }
 
     m_current_sector = current_sector;
+    m_state_crc = m_crc;
+    m_state_crc_valid = true;
     Debug("CD-ROM CRC calculated from track %d: %08X", track_index + 1, m_crc);
+}
+
+bool CdRomImage::CalculateAudioCRC()
+{
+    if (!m_ready || m_toc.tracks.empty())
+        return false;
+
+    u8 header[8];
+    write_u32_le(header, (u32)m_toc.tracks.size());
+    write_u32_le(header + 4, m_toc.sector_count);
+    u32 crc = CalculateCRC32(0, header, sizeof(header));
+
+    for (size_t i = 0; i < m_toc.tracks.size(); i++)
+    {
+        const Track& track = m_toc.tracks[i];
+        u8 data[14];
+        data[0] = (u8)track.type;
+        data[1] = track.control_flags;
+        write_u32_le(data + 2, track.start_lba);
+        write_u32_le(data + 6, track.end_lba);
+        write_u32_le(data + 10, track.has_lead_in ? track.start_lba - track.lead_in_lba : 0);
+        crc = CalculateCRC32(crc, data, sizeof(data));
+    }
+
+    s16 samples[CDROM_AUDIO_SECTOR_SAMPLES * 2];
+    for (size_t i = 0; i < m_toc.tracks.size(); i++)
+    {
+        if (i != 0 && i != m_toc.tracks.size() / 2 && i != m_toc.tracks.size() - 1)
+            continue;
+
+        const Track& track = m_toc.tracks[i];
+        u32 middle = track.start_lba + (track.end_lba - track.start_lba) / 2;
+
+        if (!ReadAudioCRCSector(track.start_lba, samples))
+            return false;
+
+        crc = CalculateCRC32(crc, samples, sizeof(samples));
+
+        if (middle != track.start_lba)
+        {
+            if (!ReadAudioCRCSector(middle, samples))
+                return false;
+
+            crc = CalculateCRC32(crc, samples, sizeof(samples));
+        }
+    }
+
+    m_state_crc = crc;
+    return true;
+}
+
+bool CdRomImage::ReadAudioCRCSector(u32 lba, s16* samples)
+{
+    if (!ReadSamples(lba, 0, samples, CDROM_AUDIO_SECTOR_SAMPLES * 2))
+        return false;
+
+#if defined(GT_BIG_ENDIAN)
+    SwapSamples16(samples, CDROM_AUDIO_SECTOR_SAMPLES * 2);
+#endif
+    return true;
 }
 
 bool CdRomImage::ReadCRCSector(u32 lba, u8* buffer)

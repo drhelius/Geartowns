@@ -228,7 +228,7 @@ static void update_frameskip(void);
 static void update_load_ffwd(bool visible, GT_Run_Result result);
 static void set_ffwd_override(bool enabled);
 static bool is_normal_state_load(void);
-static void midi_begin_frame(int av_enable);
+static void midi_begin_frame(int av_enable, bool fast);
 static void midi_end_frame(int av_enable, int frame_samples);
 static void midi_write(MidiOut* midi);
 static void midi_create_folders(const std::string& mt32, const std::string& soundfonts);
@@ -575,6 +575,20 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
     current_fps = (float)info->timing.fps;
 }
 
+static bool speculative_frame(int av_enable)
+{
+    if (av_enable & RETRO_AV_ENABLE_HARD_DISABLE_AUDIO)
+        return true;
+
+    if (av_enable & RETRO_AV_ENABLE_AUDIO)
+        return false;
+
+    int context = RETRO_SAVESTATE_CONTEXT_NORMAL;
+    return environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context) &&
+        ((context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE) ||
+        (context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_BINARY));
+}
+
 void retro_run(void)
 {
     bool core_options_updated = false;
@@ -599,6 +613,7 @@ void retro_run(void)
     if (!environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av_enable))
         av_enable = RETRO_AV_ENABLE_VIDEO | RETRO_AV_ENABLE_AUDIO;
 
+    bool speculative = speculative_frame(av_enable);
     bool render = (av_enable & RETRO_AV_ENABLE_VIDEO) != 0;
     bool visible = render;
 
@@ -617,9 +632,29 @@ void retro_run(void)
 
     audio_sample_count = 0;
     bool powered = core->IsPoweredOn();
-    midi_begin_frame(av_enable);
+
+    bool fast = false;
+    if (!environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &fast))
+        fast = false;
+
+    bool hidden = (av_enable & (RETRO_AV_ENABLE_AUDIO | RETRO_AV_ENABLE_VIDEO)) == 0;
+    bool restored = (midi_restores & 1) != 0;
+    bool discard_midi = speculative || (hidden && !fast && !restored);
+    MidiOut* midi = core->GetAudio()->GetMidiOut();
+    MidiOut::MidiOut_Capture capture = midi->GetCapture();
+
+    if (discard_midi)
+        midi->SetCapture(MidiOut::MIDI_OUT_CAPTURE_OFF);
+    else
+        midi_begin_frame(av_enable, fast);
+
     GT_Run_Result result = core->RunToFrame(frame_buffer, audio_buf, &audio_sample_count, render);
-    midi_end_frame(av_enable, audio_sample_count / 2);
+
+    if (discard_midi)
+        midi->SetCapture(capture);
+    else
+        midi_end_frame(av_enable, audio_sample_count / 2);
+
     update_load_ffwd(visible, result);
     key_map_update();
     floppy_update();
@@ -1270,14 +1305,13 @@ static bool is_normal_state_load(void)
 
 // The frames RetroArch throws away for runahead have their audio off, and their MIDI goes with it. RetroArch rewinds
 // with ordinary loads, so loads before two frames in a row are a rewind and play no notes
-static void midi_begin_frame(int av_enable)
+static void midi_begin_frame(int av_enable, bool fast)
 {
     MidiOut* midi = core->GetAudio()->GetMidiOut();
     MidiSynth* synth = core->GetAudio()->GetMidiSynth();
     bool fitted = core->GetAudio()->GetMidiCard()->IsFitted();
     bool wanted = fitted && midi_builtin;
     bool output = fitted && !wanted && midi_supported && midi_interface.output_enabled();
-    bool fast = false;
     bool rewinding = midi_restores == 3;
     midi_restores = (u8)((midi_restores & 1) << 1);
 
@@ -1308,9 +1342,6 @@ static void midi_begin_frame(int av_enable)
         else if (output)
             midi->Sync();
     }
-
-    if (!environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &fast))
-        fast = false;
 
     bool enabled = (output || builtin) && ((av_enable & RETRO_AV_ENABLE_AUDIO) != 0);
     MidiOut::MidiOut_Capture_Change change = midi->UpdateCapture(enabled, fast || rewinding, builtin);

@@ -37,7 +37,7 @@ EXTERN void gui_action_rewind_pressed(void);
 EXTERN void gui_action_rewind_released(void);
 EXTERN void gui_action_save_screenshot(const char* path);
 EXTERN bool gui_action_start_video_recording(const char* path);
-EXTERN void gui_action_stop_video_recording(void);
+EXTERN bool gui_action_stop_video_recording(void);
 EXTERN void gui_action_toggle_video_recording(void);
 EXTERN void gui_action_save_state(const char* path);
 EXTERN void gui_action_load_state(const char* path);

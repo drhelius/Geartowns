@@ -252,6 +252,7 @@ EXTERN void emu_debug_override_start(bool paused);
 EXTERN void emu_debug_clear_start_override(void);
 EXTERN bool emu_get_start_paused(void);
 EXTERN void emu_debug_state_restored(void);
+EXTERN void emu_input_state_restored(void);
 
 EXTERN void emu_debug_update(void);
 EXTERN void emu_debug_get_buffer_info(int buffer, const Emu_Debug_Buffer_Request* request, Emu_Debug_Buffer_Info& info);

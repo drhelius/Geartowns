@@ -23,7 +23,6 @@
 #include "emu_hard_disk.h"
 #include "emu_memory_card.h"
 #include "config.h"
-#include "events.h"
 #include "geartowns.h"
 #include "common/memory_stream.h"
 #include "system/memory.h"
@@ -938,7 +937,7 @@ static bool load_snapshot(const u8* blob, int age)
 #if defined(REWIND_CHECK)
         check_picture(age);
 #endif
-        events_sync_input();
+        emu_input_state_restored();
         emu_reset_load_ffwd();
     }
 

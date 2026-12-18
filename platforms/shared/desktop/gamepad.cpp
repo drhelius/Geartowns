@@ -22,6 +22,7 @@
 #include "geartowns.h"
 #include "config.h"
 #include "gui.h"
+#include "gui_filedialogs.h"
 #include "gui_notifications.h"
 #include "hotkeys.h"
 #include "utils.h"
@@ -33,7 +34,6 @@ static bool gamepad_shortcut_prev[GT_MAX_GAMEPADS][config_HotkeyIndex_COUNT] = {
 
 static void notify_gamepad(int player, SDL_Gamepad* controller, bool connected);
 static bool is_shortcut_handled_by_lower_port(int controller, int shortcut);
-static bool is_shortcut_held_by_other_port(int controller, int shortcut);
 
 bool gamepad_init(void)
 {
@@ -381,33 +381,26 @@ void gamepad_check_shortcuts(int controller)
 
     for (int i = 0; i < config_HotkeyIndex_COUNT; i++)
     {
-        int button_mapping = config_input_gamepad_shortcuts[controller].gamepad_shortcuts[i];
-        if (button_mapping == SDL_GAMEPAD_BUTTON_INVALID)
+        int mapping = config_input_gamepad_shortcuts[controller].gamepad_shortcuts[i];
+        bool pressed = (mapping != SDL_GAMEPAD_BUTTON_INVALID) && gamepad_get_button(sdl_controller, mapping);
+        bool& previous = gamepad_shortcut_prev[controller][i];
+
+        if (pressed == previous)
             continue;
 
-        bool button_pressed = gamepad_get_button(sdl_controller, button_mapping);
+        previous = pressed;
 
-        if (is_shortcut_handled_by_lower_port(controller, i))
-        {
-            gamepad_shortcut_prev[controller][i] = button_pressed;
-            continue;
-        }
-
-        bool was_pressed = gamepad_shortcut_prev[controller][i];
-        gamepad_shortcut_prev[controller][i] = button_pressed;
-
-        if (button_pressed == was_pressed)
+        if (pressed && (gui_in_use || gui_file_dialog_is_active() || !SDL_GetKeyboardFocus() ||
+            (ImGui::GetIO().WantCaptureKeyboard && !gui_main_window_active)))
             continue;
 
-        bool hold = (hotkey_definitions[i].flags & HOTKEY_FLAG_HOLD) != 0;
-
-        if (hold && is_shortcut_held_by_other_port(controller, i))
+        if (pressed && is_shortcut_handled_by_lower_port(controller, i))
             continue;
 
-        if (button_pressed)
+        if (hotkey_definitions[i].flags & HOTKEY_FLAG_HOLD)
+            hotkeys_set_held((config_HotkeyIndex)i, controller, pressed);
+        else if (pressed)
             gui_hotkey((config_HotkeyIndex)i, true);
-        else if (hold)
-            gui_hotkey((config_HotkeyIndex)i, false);
     }
 }
 
@@ -442,17 +435,6 @@ static bool is_shortcut_handled_by_lower_port(int controller, int shortcut)
         if (gamepad_controller[i] == gamepad_controller[controller] &&
             config_input_gamepad_shortcuts[i].gamepad_shortcuts[shortcut] ==
             config_input_gamepad_shortcuts[controller].gamepad_shortcuts[shortcut])
-            return true;
-    }
-
-    return false;
-}
-
-static bool is_shortcut_held_by_other_port(int controller, int shortcut)
-{
-    for (int i = 0; i < GT_MAX_GAMEPADS; i++)
-    {
-        if ((i != controller) && gamepad_shortcut_prev[i][shortcut] && !is_shortcut_handled_by_lower_port(i, shortcut))
             return true;
     }
 

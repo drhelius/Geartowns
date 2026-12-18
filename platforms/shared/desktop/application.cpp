@@ -750,13 +750,16 @@ static void sdl_events(void)
             bool keyboard_captured = file_dialog_active || (ImGui::GetIO().WantCaptureKeyboard && !gui_main_window_active);
             bool hotkey_consumed = false;
 
-            if (!keyboard_captured)
+            if (!keyboard_captured || (event.type == SDL_EVENT_KEY_UP))
                 hotkey_consumed = hotkeys_process_event(&event);
 
             if (!file_dialog_active)
                 events_emu(&event, hotkey_consumed || keyboard_captured);
         }
     }
+
+    for (int i = 0; i < GT_MAX_GAMEPADS; i++)
+        gamepad_check_shortcuts(i);
 }
 
 static void sdl_events_quit(const SDL_Event* event)
@@ -821,6 +824,7 @@ static void sdl_events_app(const SDL_Event* event)
 
         case SDL_EVENT_WINDOW_FOCUS_LOST:
         {
+            hotkeys_release_held();
             display_disable_vsync();
             game_focus_set(false);
             events_release_keyboard();

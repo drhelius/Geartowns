@@ -36,7 +36,7 @@ static float mouse_remainder_x = 0.0f;
 static float mouse_remainder_y = 0.0f;
 static bool keyboard_scancode_down[SDL_SCANCODE_COUNT] = { };
 
-static void input_update(bool check_shortcuts);
+static void input_update(void);
 static GT_GamePad_State input_build_state(int controller);
 static u16 input_filter_opposing_directions(int controller, u16 buttons);
 static void keyboard_send_key(SDL_Scancode scancode, bool pressed);
@@ -99,7 +99,7 @@ void events_emu(const SDL_Event* event, bool shortcut_consumed)
                 !emu_key_mapper_is_open())
                 mouse_buttons |= button;
 
-            input_update(true);
+            input_update();
             input_updated = true;
             break;
         }
@@ -110,7 +110,7 @@ void events_emu(const SDL_Event* event, bool shortcut_consumed)
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         {
-            input_update(true);
+            input_update();
             input_updated = true;
             break;
         }
@@ -126,7 +126,7 @@ void events_emu(void)
         return;
 
     SDL_PumpEvents();
-    input_update(true);
+    input_update();
     input_updated = true;
 }
 
@@ -135,7 +135,7 @@ void events_sync_input(void)
     events_release_keyboard();
     events_release_mouse();
     SDL_PumpEvents();
-    input_update(false);
+    input_update();
 }
 
 void events_update_keyboard_layout(void)
@@ -209,7 +209,7 @@ bool events_input_updated(void)
     return input_updated;
 }
 
-static void input_update(bool check_shortcuts)
+static void input_update(void)
 {
     for (int controller = 0; controller < GT_MAX_GAMEPADS; controller++)
     {
@@ -230,9 +230,6 @@ static void input_update(bool check_shortcuts)
         state.buttons = input_filter_opposing_directions(controller, state.buttons);
         emu_set_gamepad_state((GT_Controllers)controller, state);
         input_last_buttons[controller] = state.buttons;
-
-        if (check_shortcuts)
-            gamepad_check_shortcuts(controller);
     }
 }
 

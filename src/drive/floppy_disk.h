@@ -25,6 +25,8 @@
 
 class StateSerializer;
 struct FloppyImage_Weak;
+struct FloppyDisk_Journal;
+struct FloppyDisk_Change;
 
 enum FloppyDisk_Media
 {
@@ -85,6 +87,12 @@ public:
     void SetSectorStatus(u32 header, bool deleted, u8 status);
     bool ReplaceTrack(int track, const u8* sectors, u32 size, u32 rpm);
     bool ImportRaw(const u8* raw, u32 size);
+    u64 Checkpoint();
+    bool Restore(u64 position);
+    void DiscardFuture();
+    void DiscardBefore(u64 position);
+    void ClearHistory();
+    size_t GetHistorySize() const;
     FloppyDisk_State* GetState();
     void SaveState(std::ostream& stream, bool media = true);
     void LoadState(std::istream& stream, int version = GT_SAVESTATE_VERSION);
@@ -94,6 +102,8 @@ private:
     u32 FindWeakByte(u32 offset) const;
     void RemoveWeakByte(u32 offset);
     void ClearWeakBytes();
+    void RecordChange(u32 offset, bool format);
+    void SwapChange(FloppyDisk_Change& change);
     void Serialize(StateSerializer& serializer, bool& media, int version);
     void SanitizeState();
 
@@ -103,6 +113,11 @@ private:
     u32 m_write_count;
     FloppyImage_Weak* m_weak;
     u32 m_weak_count;
+    FloppyDisk_Journal* m_journal;
+    u64 m_position;
+    u64 m_saved_position;
+    u64 m_next_position;
+    u32 m_recorded_page;
 };
 
 #include "floppy_disk_inline.h"

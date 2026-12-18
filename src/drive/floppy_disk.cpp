@@ -17,14 +17,42 @@
  *
  */
 
+#include <algorithm>
+#include <deque>
 #include <new>
 #include "floppy_disk.h"
 #include "floppy_image.h"
 #include "../media/crc.h"
 #include "../common/state_serializer.h"
 
+struct FloppyDisk_Change
+{
+    u64 position;
+    u32 writes;
+    u16 rpm;
+    u32 offset;
+    u32 size;
+    u8* data;
+    FloppyImage_Weak* weak;
+    u32 weak_count;
+    bool weak_changed;
+    bool format;
+};
+
+struct FloppyDisk_Journal
+{
+    size_t cursor;
+    size_t bytes;
+    std::deque<FloppyDisk_Change> changes;
+};
+
 FloppyDisk::FloppyDisk()
 {
+    InitPointer(m_journal);
+    m_position = 0;
+    m_saved_position = 0;
+    m_next_position = 0;
+    m_recorded_page = 0xFFFFFFFF;
     InitPointer(m_image);
     InitPointer(m_weak);
     m_write_count = 0;
@@ -35,6 +63,7 @@ FloppyDisk::FloppyDisk()
 
 FloppyDisk::~FloppyDisk()
 {
+    ClearHistory();
     SafeDeleteArray(m_image);
     SafeDeleteArray(m_weak);
 }
@@ -48,6 +77,7 @@ bool FloppyDisk::Insert(const u8* data, u32 size, bool write_protected, u32 base
     if (!IsValidPointer(image))
         return false;
 
+    ClearHistory();
     SafeDeleteArray(m_image);
     m_image = image;
     m_state.inserted = true;
@@ -70,6 +100,7 @@ bool FloppyDisk::Insert(const u8* data, u32 size, bool write_protected, u32 base
 
 void FloppyDisk::Eject()
 {
+    ClearHistory();
     SafeDeleteArray(m_image);
     ClearWeakBytes();
     memset(&m_state, 0, sizeof(m_state));
@@ -78,6 +109,8 @@ void FloppyDisk::Eject()
 
 void FloppyDisk::Swap(FloppyDisk& other)
 {
+    ClearHistory();
+    other.ClearHistory();
     FloppyDisk_State state = m_state;
     u8* image = m_image;
     u32 write_count = m_write_count;
@@ -172,8 +205,14 @@ int FloppyDisk::GetSectors(int track, FloppyDisk_Sector* sectors) const
 
 void FloppyDisk::SetSectorStatus(u32 header, bool deleted, u8 status)
 {
-    if (header + k_floppy_sector_header_size > m_state.size)
+    if ((header > m_state.size) || (m_state.size - header < k_floppy_sector_header_size))
         return;
+
+    if (m_position)
+    {
+        RecordChange(header + 7, false);
+        RecordChange(header + 8, false);
+    }
 
     m_image[header + 7] = deleted ? k_floppy_deleted : 0x00;
     m_image[header + 8] = status;
@@ -202,7 +241,11 @@ bool FloppyDisk::ReplaceTrack(int track, const u8* sectors, u32 size, u32 rpm)
     if (!IsValidPointer(image))
         return false;
 
-    SafeDeleteArray(m_image);
+    if (m_position)
+        RecordChange(0, true);
+    else
+        SafeDeleteArray(m_image);
+
     m_image = image;
     m_state.size = image_size;
     m_state.dirty = true;
@@ -301,6 +344,179 @@ void FloppyDisk::Identify()
     }
 }
 
+static size_t change_size(const FloppyDisk_Change& change)
+{
+    return sizeof(change) + change.size + change.weak_count * sizeof(FloppyImage_Weak);
+}
+
+static void release_change(FloppyDisk_Change& change)
+{
+    SafeDeleteArray(change.data);
+    SafeDeleteArray(change.weak);
+}
+
+void FloppyDisk::ClearHistory()
+{
+    m_position = 0;
+
+    if (!IsValidPointer(m_journal))
+        return;
+
+    for (size_t i = 0; i < m_journal->changes.size(); i++)
+        release_change(m_journal->changes[i]);
+
+    SafeDelete(m_journal);
+}
+
+size_t FloppyDisk::GetHistorySize() const
+{
+    return IsValidPointer(m_journal) ? m_journal->bytes : 0;
+}
+
+void FloppyDisk::ClearDirty()
+{
+    m_state.dirty = false;
+
+    if (m_position)
+    {
+        m_saved_position = m_position;
+        m_recorded_page = 0xFFFFFFFF;
+    }
+}
+
+u64 FloppyDisk::Checkpoint()
+{
+    if (!m_state.inserted)
+        return 0;
+
+    if (!m_position)
+    {
+        m_position = ++m_next_position;
+        m_saved_position = m_state.dirty ? 0 : m_position;
+    }
+
+    m_recorded_page = 0xFFFFFFFF;
+    return m_position;
+}
+
+void FloppyDisk::DiscardBefore(u64 position)
+{
+    if (!IsValidPointer(m_journal))
+        return;
+
+    while (m_journal->cursor && (m_journal->changes.front().position < position))
+    {
+        FloppyDisk_Change& change = m_journal->changes.front();
+        m_journal->bytes -= change_size(change);
+        release_change(change);
+        m_journal->changes.pop_front();
+        m_journal->cursor--;
+    }
+}
+
+void FloppyDisk::DiscardFuture()
+{
+    if (!IsValidPointer(m_journal))
+        return;
+
+    while (m_journal->changes.size() > m_journal->cursor)
+    {
+        FloppyDisk_Change& change = m_journal->changes.back();
+        m_journal->bytes -= change_size(change);
+        release_change(change);
+        m_journal->changes.pop_back();
+    }
+}
+
+void FloppyDisk::RecordChange(u32 offset, bool format)
+{
+    if (!format && ((offset >> 9) == m_recorded_page))
+        return;
+
+    if (!IsValidPointer(m_journal))
+        m_journal = new FloppyDisk_Journal();
+    else
+        DiscardFuture();
+
+    m_journal->changes.emplace_back();
+    FloppyDisk_Change& change = m_journal->changes.back();
+    change.position = m_position;
+    change.writes = m_write_count;
+    change.rpm = m_state.rpm;
+    change.format = format;
+    change.offset = offset & ~511U;
+    change.size = format ? m_state.size : MIN(512U, m_state.size - change.offset);
+    change.data = format ? m_image : new u8[change.size];
+
+    if (!format)
+        memcpy(change.data, m_image + change.offset, change.size);
+
+    change.weak_changed = m_weak_count && (format || HasWeakBytes(change.offset, change.size));
+    if (change.weak_changed)
+    {
+        change.weak_count = m_weak_count;
+        change.weak = new FloppyImage_Weak[m_weak_count];
+        memcpy(change.weak, m_weak, m_weak_count * sizeof(FloppyImage_Weak));
+    }
+
+    m_journal->bytes += change_size(change);
+    m_position = ++m_next_position;
+    m_journal->cursor++;
+    m_recorded_page = format ? 0xFFFFFFFF : offset >> 9;
+}
+
+void FloppyDisk::SwapChange(FloppyDisk_Change& change)
+{
+    m_journal->bytes -= change_size(change);
+    std::swap(m_position, change.position);
+    std::swap(m_write_count, change.writes);
+    std::swap(m_state.rpm, change.rpm);
+
+    if (change.weak_changed)
+    {
+        std::swap(m_weak, change.weak);
+        std::swap(m_weak_count, change.weak_count);
+    }
+
+    if (change.format)
+    {
+        std::swap(m_image, change.data);
+        std::swap(m_state.size, change.size);
+    }
+    else
+        std::swap_ranges(change.data, change.data + change.size, m_image + change.offset);
+
+    m_journal->bytes += change_size(change);
+}
+
+bool FloppyDisk::Restore(u64 position)
+{
+    if (position == m_position)
+        return (position != 0) || !m_state.inserted;
+
+    if (!position || !IsValidPointer(m_journal))
+        return false;
+
+    size_t target = m_journal->cursor;
+    u64 current = m_position;
+    while ((current > position) && (target > 0))
+        current = m_journal->changes[--target].position;
+    while ((current < position) && (target < m_journal->changes.size()))
+        current = m_journal->changes[target++].position;
+
+    if (current != position)
+        return false;
+
+    while (m_journal->cursor > target)
+        SwapChange(m_journal->changes[--m_journal->cursor]);
+    while (m_journal->cursor < target)
+        SwapChange(m_journal->changes[m_journal->cursor++]);
+
+    m_recorded_page = 0xFFFFFFFF;
+    m_state.dirty = position != m_saved_position;
+    return true;
+}
+
 void FloppyDisk::SaveState(std::ostream& stream, bool media)
 {
     StateSerializer serializer(stream);
@@ -317,7 +533,6 @@ void FloppyDisk::LoadState(std::istream& stream, int version)
         SanitizeState();
 }
 
-// A state without media keeps the disk in the drive and its writes
 void FloppyDisk::Serialize(StateSerializer& serializer, bool& media, int version)
 {
     UNUSED(version);
@@ -336,6 +551,7 @@ void FloppyDisk::Serialize(StateSerializer& serializer, bool& media, int version
 
     if (serializer.IsLoading())
     {
+        ClearHistory();
         SafeDeleteArray(m_image);
         m_state.size = MIN(m_state.size, k_floppy_max_image_size);
 

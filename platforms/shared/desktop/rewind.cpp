@@ -25,6 +25,7 @@
 #include "config.h"
 #include "geartowns.h"
 #include "common/memory_stream.h"
+#include "drive/floppy_disk.h"
 #include "system/memory.h"
 #include "system/scheduler.h"
 #include "video/video.h"
@@ -39,6 +40,7 @@ struct Rewind_Snapshot
     u8* keyframe;
     u32 keyframe_size;
     u32 state_size;
+    u64 floppy_position[GT_MAX_FLOPPY_DRIVES];
     u64 clocks;
     int screen_width;
     int screen_height;
@@ -249,6 +251,10 @@ void rewind_push(bool frame_completed)
 
     Rewind_Snapshot* snapshot = &snapshots[head];
     snapshot->state_size = (u32)size;
+
+    for (int i = 0; i < GT_MAX_FLOPPY_DRIVES; i++)
+        snapshot->floppy_position[i] = emu_get_core()->GetFloppy(i)->Checkpoint();
+
     snapshot->clocks = emu_get_core()->GetScheduler()->GetClocks();
     snapshot->screen_width = runtime.screen_width;
     snapshot->screen_height = runtime.screen_height;
@@ -318,12 +324,29 @@ bool rewind_pop(double seconds)
 
     bool ok = load_snapshot(newest, 0);
     drop_newest();
+    rewind_trim_floppy_history();
     update_keyframe_debt();
     return ok;
 }
 
+void rewind_trim_floppy_history(void)
+{
+    for (int i = 0; i < GT_MAX_FLOPPY_DRIVES; i++)
+    {
+        FloppyDisk* disk = emu_get_core()->GetFloppy(i);
+
+        if (count == 0)
+            disk->ClearHistory();
+        else
+            disk->DiscardFuture();
+    }
+}
+
 void rewind_commit_seek(void)
 {
+    if (seek_age >= 0)
+        rewind_trim_floppy_history();
+
     if (seek_age > 0)
     {
         if (work_age == seek_age)
@@ -393,6 +416,9 @@ size_t rewind_get_memory_usage(void)
 
     size_t records = (size_t)slots * (sizeof(Rewind_Snapshot) + sizeof(std::vector<I386_CallStackEntry>));
     size_t usage = stored_size + blob_size + encode_capacity + records;
+
+    for (int i = 0; i < GT_MAX_FLOPPY_DRIVES; i++)
+        usage += emu_get_core()->GetFloppy(i)->GetHistorySize();
 
     if (IsValidPointer(work))
         usage += blob_size;
@@ -667,6 +693,12 @@ static bool ensure_storage(void)
 
 static void release_storage(void)
 {
+    if (IsValidPointer(emu_get_core()))
+    {
+        for (int i = 0; i < GT_MAX_FLOPPY_DRIVES; i++)
+            emu_get_core()->GetFloppy(i)->ClearHistory();
+    }
+
     for (int i = 0; i < slots; i++)
     {
         SafeDeleteArray(snapshots[i].delta);
@@ -782,6 +814,16 @@ static void drop_oldest(void)
 {
     release_snapshot(slot_at(count - 1));
     count--;
+
+    if (count == 0)
+        rewind_trim_floppy_history();
+    else
+    {
+        const Rewind_Snapshot& oldest = snapshots[slot_at(count - 1)];
+
+        for (int i = 0; i < GT_MAX_FLOPPY_DRIVES; i++)
+            emu_get_core()->GetFloppy(i)->DiscardBefore(oldest.floppy_position[i]);
+    }
 
     if (work_age >= count)
         work_age = -1;
@@ -918,9 +960,23 @@ static bool load_snapshot(const u8* blob, int age)
 {
     int index = slot_at(age);
     Rewind_Snapshot* snapshot = &snapshots[index];
-    bool ok = emu_get_core()->LoadState(blob, snapshot->state_size);
+    u64 previous[GT_MAX_FLOPPY_DRIVES];
+    int drive = 0;
+    for (; drive < GT_MAX_FLOPPY_DRIVES; drive++)
+    {
+        FloppyDisk* disk = emu_get_core()->GetFloppy(drive);
+        previous[drive] = disk->Checkpoint();
+        if (!disk->Restore(snapshot->floppy_position[drive]))
+            break;
+    }
 
-    if (ok)
+    bool ok = (drive == GT_MAX_FLOPPY_DRIVES) && emu_get_core()->LoadState(blob, snapshot->state_size);
+    if (!ok)
+    {
+        for (int i = 0; i < drive; i++)
+            emu_get_core()->GetFloppy(i)->Restore(previous[i]);
+    }
+    else
     {
 #if defined(REWIND_CHECK)
         check_round_trip(blob, age);

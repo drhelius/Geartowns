@@ -42,11 +42,6 @@ INLINE bool FloppyDisk::IsDirty() const
     return m_state.dirty;
 }
 
-INLINE void FloppyDisk::ClearDirty()
-{
-    m_state.dirty = false;
-}
-
 INLINE u32 FloppyDisk::GetWriteCount() const
 {
     return m_write_count;
@@ -96,6 +91,9 @@ INLINE void FloppyDisk::WriteByte(u32 offset, u8 value)
 {
     if (offset >= m_state.size)
         return;
+
+    if (m_position && ((offset >> 9) != m_recorded_page))
+        RecordChange(offset, false);
 
     if (m_weak_count > 0)
         RemoveWeakByte(offset);

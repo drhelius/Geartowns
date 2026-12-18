@@ -20,6 +20,8 @@
 #include "emu.h"
 #include "config.h"
 #include "geartowns.h"
+#include "drive/floppy_disk.h"
+#include "rewind.h"
 
 #define RUNAHEAD_IMPORT
 #include "runahead.h"
@@ -96,6 +98,10 @@ void runahead_run(int frames, u8* frame_buffer, s16* sample_buffer, int* sample_
 
     runahead_call_stack = core->GetI386()->GetDisassemblerCallStack();
 
+    u64 floppy_position[GT_MAX_FLOPPY_DRIVES];
+    for (int i = 0; i < GT_MAX_FLOPPY_DRIVES; i++)
+        floppy_position[i] = core->GetFloppy(i)->Checkpoint();
+
     // Run the speculative frames with the same input, discarding their audio
     // and MIDI and keeping only the last rendered frame.
     MidiOut* midi = core->GetAudio()->GetMidiOut();
@@ -108,6 +114,17 @@ void runahead_run(int frames, u8* frame_buffer, s16* sample_buffer, int* sample_
         bool render = (i == (frames - 1));
         core->RunToFrame(frame_buffer, runahead_audio, &discarded_samples, render);
     }
+
+    for (int i = 0; i < GT_MAX_FLOPPY_DRIVES; i++)
+    {
+        if (!core->GetFloppy(i)->Restore(floppy_position[i]))
+        {
+            Log("Run-ahead: failed to restore floppy %d, disabling run-ahead", i + 1);
+            config_emulator.runahead = 0;
+        }
+    }
+
+    rewind_trim_floppy_history();
 
     if (!core->IsPoweredOn())
     {

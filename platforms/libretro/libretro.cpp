@@ -38,6 +38,7 @@
 #include "drive/floppy_set.h"
 #include "drive/hard_disk_image.h"
 #include "drive/memory_card.h"
+#include "system/i8253.h"
 #include "system/msm58321.h"
 #include "video/video.h"
 #include "libretro_core_options.h"
@@ -752,15 +753,81 @@ bool retro_serialize(void *data, size_t size)
     return true;
 }
 
+static size_t get_state_core_size(const u8* buffer, size_t size)
+{
+    if (!IsValidPointer(buffer) || (savestate_size == 0) || (size < INPUT_STATE_SIZE))
+        return 0;
+
+    const size_t pcm16_size = 100;
+    const size_t held_size = I8253_COUNTER_COUNT * sizeof(u16);
+    static const struct
+    {
+        u32 version;
+        size_t added;
+    } layouts[] = {
+        { GT_SAVESTATE_8253_HELD_VERSION, 2 * held_size },
+        { GT_SAVESTATE_MIDI_VERSION, sizeof(bool) },
+        { GT_SAVESTATE_TSC_VERSION, sizeof(u64) + sizeof(u32) },
+        { GT_SAVESTATE_TLB_VERSION, I386_TLB_SIZE * (2 * sizeof(u32) + sizeof(u8)) },
+        { GT_SAVESTATE_LINES_VERSION, I386_BUS_LINES / 2 * sizeof(u32) },
+        { 34, 4 * sizeof(u64) + 2 * sizeof(u8) + 2 * sizeof(bool) },
+        { 33, 2 * sizeof(u64) + sizeof(u8) + sizeof(u32) },
+        { GT_SAVESTATE_8254_VERSION, 2 * I8253_COUNTER_COUNT * (2 * sizeof(u64) + sizeof(u8) + 2 * sizeof(bool)) },
+        { 31, pcm16_size + sizeof(s8) + sizeof(u8) },
+        { 30, 2 * sizeof(bool) + sizeof(u32) + 2 * sizeof(u64) },
+        { 29, k_memory_backup_ram_size / 2 },
+        { 28, sizeof(u8) },
+        { 27, sizeof(u32) },
+        { 26, 3 * sizeof(u64) },
+        { GT_SAVESTATE_MIN_VERSION, 0 }
+    };
+
+    size_t core_size = savestate_size;
+    u32 max_version = GT_SAVESTATE_VERSION;
+
+    for (size_t i = 0; i < sizeof(layouts) / sizeof(layouts[0]); i++)
+    {
+        GT_SaveState_Header_Libretro header;
+        if (core_size < sizeof(header))
+            return 0;
+
+        if (core_size <= size - INPUT_STATE_SIZE)
+        {
+            memcpy(&header, buffer + core_size - sizeof(header), sizeof(header));
+            if ((header.magic == GT_SAVESTATE_MAGIC) && (header.version >= layouts[i].version) &&
+                (header.version <= max_version))
+                return core_size;
+        }
+
+        size_t added = layouts[i].added;
+        if (core->GetMachineConfig().midi_card)
+        {
+            if (layouts[i].version == GT_SAVESTATE_MIDI_VERSION)
+                return 0;
+            if (layouts[i].version == GT_SAVESTATE_8253_HELD_VERSION)
+                added += held_size;
+        }
+
+        if (added > core_size)
+            return 0;
+
+        core_size -= added;
+        max_version = layouts[i].version - 1;
+    }
+
+    return 0;
+}
+
 bool retro_unserialize(const void *data, size_t size)
 {
     const u8* buffer = reinterpret_cast<const u8*>(data);
+    size_t core_size = get_state_core_size(buffer, size);
 
-    if ((savestate_size == 0) || (size < savestate_size + INPUT_STATE_SIZE))
+    if (core_size == 0)
         return false;
 
     GT_SaveState_Media media = {};
-    bool loaded = core->LoadState(buffer, savestate_size, &media);
+    bool loaded = core->LoadState(buffer, core_size, &media);
 
     if (!loaded && media.valid)
     {
@@ -769,7 +836,7 @@ bool retro_unserialize(const void *data, size_t size)
         int drive = open_drive;
         int entry = open_entry;
         memcpy(entries, drive_entry, sizeof(entries));
-        loaded = mount_state_media(media) && core->LoadState(buffer, savestate_size);
+        loaded = mount_state_media(media) && core->LoadState(buffer, core_size);
 
         if (loaded)
             disk_sync();
@@ -784,7 +851,7 @@ bool retro_unserialize(const void *data, size_t size)
 
     if (loaded)
     {
-        load_input_state(buffer + savestate_size);
+        load_input_state(buffer + core_size);
         core->GetKeyMap()->Resync();
 
         if (is_normal_state_load())

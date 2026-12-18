@@ -448,7 +448,12 @@ void I8253::Serialize(StateSerializer& serializer, int version)
     for (int i = 0; i < I8253_COUNTER_COUNT; i++)
     {
         G_SERIALIZE(serializer, m_state.counters[i].reload);
-        G_SERIALIZE(serializer, m_state.counters[i].held);
+
+        if (version >= GT_SAVESTATE_8253_HELD_VERSION)
+            G_SERIALIZE(serializer, m_state.counters[i].held);
+        else
+            m_state.counters[i].held = m_state.counters[i].reload;
+
         G_SERIALIZE(serializer, m_state.counters[i].count_latch);
         G_SERIALIZE(serializer, m_state.counters[i].write_latch);
         G_SERIALIZE(serializer, m_state.counters[i].access);

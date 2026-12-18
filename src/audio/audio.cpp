@@ -823,7 +823,7 @@ void Audio::LoadState(std::istream& stream, int version)
 
     if (m_midi_card->IsFitted() && (version >= GT_SAVESTATE_MIDI_VERSION))
     {
-        m_midi_card->LoadState(stream);
+        m_midi_card->LoadState(stream, version);
         m_midi_out->LoadState(stream);
     }
 

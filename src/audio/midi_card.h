@@ -63,7 +63,7 @@ public:
     I8253* GetTimer();
     MidiCard_State* GetState();
     void SaveState(std::ostream& stream);
-    void LoadState(std::istream& stream);
+    void LoadState(std::istream& stream, int version = GT_SAVESTATE_VERSION);
 
 private:
     void UpdateIRQ(u64 clocks);

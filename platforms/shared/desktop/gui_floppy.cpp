@@ -181,14 +181,18 @@ static void drive_menu(int drive)
     }
 
     bool write_protected = info.inserted ? info.write_protected : config_emulator.floppy_write_protected[drive];
+    bool can_change = !info.inserted || info.state_owned || info.working_path[0];
 
-    if (ImGui::MenuItem("Write Protected", NULL, &write_protected))
+    if (ImGui::MenuItem("Write Protected", NULL, &write_protected, can_change))
     {
         if (!info.inserted)
             config_emulator.floppy_write_protected[drive] = write_protected;
         else if (!emu_floppy_set_write_protected(drive, write_protected))
             gui_notify(gui_NotificationError, NULL, "Unable to change the write protection of this disk");
     }
+
+    if (!can_change && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("This disk has no save destination.\nUse Save As before turning off write protection.");
 
     gui_game_keep_disk_item(Emu_Game_Disk_Floppy + drive);
 

@@ -304,7 +304,7 @@ bool emu_floppy_set_write_protected(int drive, bool write_protected)
 
     FloppyDisk* disk = emu_get_core()->GetFloppy(drive);
 
-    if (!disk->IsInserted())
+    if (!disk->IsInserted() || (!write_protected && !hosts[drive].state_owned && hosts[drive].working_path.empty()))
         return false;
 
     disk->SetWriteProtected(write_protected);
@@ -435,7 +435,14 @@ void emu_floppy_reconcile(void)
         }
 
         if (!hosts[i].source_path.empty() && hosts[i].base_crc == disk->GetBaseCRC())
+        {
+            if (hosts[i].working_path.empty())
+            {
+                disk->SetWriteProtected(true);
+                disk->ClearDirty();
+            }
             continue;
+        }
 
         const u8* image = disk->GetImage();
         bool tab = IsValidPointer(image) && ((image[0x1A] & 0x10) != 0);

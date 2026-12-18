@@ -4066,14 +4066,21 @@ json DebugAdapter::InsertFloppy(int drive, const std::string& file_path, const j
     if (!has_floppy_drive(m_core, drive))
         return {{"error", no_floppy_drive_text(drive)}};
 
+    if (write_protected.is_boolean() && !write_protected.get<bool>() &&
+        (config_emulator.floppy_changes == config_FloppyChanges_Off))
+        return {{"error", "Cannot insert a writable floppy while Remember Changes is off."}};
+
     if (!emu_floppy_insert(drive, file_path.c_str(), false))
         return {{"error", "Failed to insert the floppy image"}};
 
     if (write_protected.is_boolean())
     {
-        int drive_setting = config_emulator.floppy_write_protected[drive];
-        emu_floppy_set_write_protected(drive, write_protected.get<bool>());
+        bool drive_setting = config_emulator.floppy_write_protected[drive];
+        bool changed = emu_floppy_set_write_protected(drive, write_protected.get<bool>());
         config_emulator.floppy_write_protected[drive] = drive_setting;
+
+        if (!changed)
+            return {{"error", "Unable to change the write protection of the inserted floppy."}};
     }
 
     return {{"success", true}, {"drive", drive}, {"file_path", file_path},
@@ -4360,7 +4367,7 @@ json DebugAdapter::SetFloppyWriteProtect(int drive, bool write_protected)
         return {{"error", error}};
 
     if (!emu_floppy_set_write_protected(drive, write_protected))
-        return {{"error", "Unable to change the write protection of this disk"}};
+        return {{"error", "This floppy has no save destination. Use Save As before clearing write protection."}};
 
     return {{"success", true}, {"drive", drive}, {"write_protected", disk->IsWriteProtected()}};
 }

@@ -41,7 +41,9 @@ static SDL_Mutex* midi_queue_port_mutex = NULL;
 static SDL_Condition* midi_queue_condition = NULL;
 static bool midi_queue_quit = false;
 static bool midi_queue_preparing = false;
+static bool midi_queue_sending = false;
 static MidiPort midi_queue_port;
+static SDL_AtomicInt midi_queue_port_generation;
 static SDL_AtomicInt midi_queue_lost;
 static SDL_AtomicInt midi_queue_ready;
 static Midi_Queue_Entry midi_queue_entries[MIDI_QUEUE_ENTRIES];
@@ -64,6 +66,8 @@ void midi_queue_init(void)
     midi_queue_condition = SDL_CreateCondition();
     midi_queue_quit = false;
     midi_queue_preparing = false;
+    midi_queue_sending = false;
+    SDL_SetAtomicInt(&midi_queue_port_generation, 0);
     SDL_SetAtomicInt(&midi_queue_lost, 0);
     SDL_SetAtomicInt(&midi_queue_ready, 0);
     midi_queue_clear();
@@ -142,6 +146,7 @@ void midi_queue_close(void)
     midi_queue_clear();
     SDL_UnlockMutex(midi_queue_mutex);
     SDL_LockMutex(midi_queue_port_mutex);
+    SDL_AddAtomicInt(&midi_queue_port_generation, 1);
     midi_queue_port.Close();
     SDL_UnlockMutex(midi_queue_port_mutex);
 }
@@ -208,13 +213,15 @@ void midi_queue_flush(MidiOut* midi)
 
 void midi_queue_drain(int timeout_ms)
 {
-    if (!IsValidPointer(midi_queue_thread))
+    if (!IsValidPointer(midi_queue_thread) || (timeout_ms <= 0))
         return;
 
-    for (int i = 0; i < timeout_ms; i++)
+    u64 deadline = SDL_GetTicks() + timeout_ms;
+
+    while (SDL_GetTicks() < deadline)
     {
         SDL_LockMutex(midi_queue_mutex);
-        bool empty = midi_queue_count == 0;
+        bool empty = (midi_queue_count == 0) && !midi_queue_sending;
         SDL_UnlockMutex(midi_queue_mutex);
 
         if (empty)
@@ -317,6 +324,8 @@ static int SDLCALL midi_queue_run(void* data)
         for (u32 i = 0; i < size; i++)
             buffer[i] = midi_queue_data[(entry.data + i) % MIDI_QUEUE_DATA_SIZE];
 
+        int generation = SDL_GetAtomicInt(&midi_queue_port_generation);
+        midi_queue_sending = true;
         midi_queue_head = (midi_queue_head + 1) % MIDI_QUEUE_ENTRIES;
         midi_queue_count--;
         midi_queue_data_head = (midi_queue_data_head + entry.size) % MIDI_QUEUE_DATA_SIZE;
@@ -324,13 +333,13 @@ static int SDLCALL midi_queue_run(void* data)
         SDL_UnlockMutex(midi_queue_mutex);
 
         SDL_LockMutex(midi_queue_port_mutex);
-        bool sent = !midi_queue_port.IsOpen() || midi_queue_port.Send(buffer, (int)size);
+        if ((generation == SDL_GetAtomicInt(&midi_queue_port_generation)) && midi_queue_port.IsOpen() &&
+            !midi_queue_port.Send(buffer, (int)size))
+            SDL_SetAtomicInt(&midi_queue_lost, 1);
         SDL_UnlockMutex(midi_queue_port_mutex);
 
-        if (!sent)
-            SDL_SetAtomicInt(&midi_queue_lost, 1);
-
         SDL_LockMutex(midi_queue_mutex);
+        midi_queue_sending = false;
     }
 
     SDL_UnlockMutex(midi_queue_mutex);

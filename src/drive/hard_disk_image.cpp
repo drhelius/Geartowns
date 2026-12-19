@@ -314,6 +314,11 @@ void HardDiskImage::Close()
     if (IsOpen() && (m_overlay_blocks != 0))
         Flush();
 
+    Discard();
+}
+
+void HardDiskImage::Discard()
+{
     SafeDelete(m_file);
     CloseChd();
     m_path.clear();

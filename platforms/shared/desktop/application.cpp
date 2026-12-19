@@ -64,8 +64,17 @@ enum Init_Stage
     Init_Renderer
 };
 
+enum Quit_State
+{
+    Quit_None = 0,
+    Quit_Requested,
+    Quit_Confirm,
+    Quit_Saved,
+    Quit_Discard
+};
+
 static Init_Stage init_stage = Init_None;
-static bool running = true;
+static Quit_State quit_state = Quit_None;
 static bool paused_by_focus_loss = false;
 static bool window_settings_pending = false;
 static bool window_resizable = true;
@@ -81,8 +90,6 @@ bool g_mcp_stdio_mode = false;
 static bool sdl_init(void);
 static void sdl_destroy(void);
 static void sdl_events(void);
-static void sdl_events_quit(const SDL_Event* event);
-static void request_quit(void);
 static void sdl_events_app(const SDL_Event* event);
 static void handle_mouse_cursor(void);
 static void handle_menu(void);
@@ -236,7 +243,7 @@ void application_destroy(void)
     if (init_stage >= Init_GUI)
         gui_destroy();
     if (init_stage >= Init_Emulator)
-        emu_destroy();
+        emu_destroy(quit_state == Quit_Discard);
     if (init_stage >= Init_Gamepad)
         gamepad_destroy();
     if (init_stage >= Init_SDL)
@@ -250,10 +257,14 @@ void application_mainloop(void)
 {
     Log("Running main loop...");
 
-    while (running)
+    while ((quit_state != Quit_Saved) && (quit_state != Quit_Discard))
     {
         display_begin_frame();
         sdl_events();
+
+        if ((quit_state == Quit_Requested) && !gui_is_rom_loading() && !emu_is_media_loading() &&
+            !gui_file_dialog_is_active() && application_try_quit())
+            break;
 
         if (pending_gl_context_recreate && config_video.sync_mode != config_VideoSync_Disabled && !display_is_vsync_forced_off())
         {
@@ -270,8 +281,13 @@ void application_mainloop(void)
         handle_menu();
         handle_window_resizable();
         handle_title();
-        handle_single_instance();
-        run_emulator();
+
+        if (quit_state == Quit_None)
+        {
+            handle_single_instance();
+            run_emulator();
+        }
+
         display_render();
         display_frame_throttle();
     }
@@ -285,9 +301,32 @@ void application_trigger_quit(void)
     SDL_PushEvent(&event);
 }
 
-void application_confirm_quit(void)
+bool application_try_quit(void)
 {
-    running = false;
+    bool floppies = emu_floppy_flush();
+    bool hard_disks = emu_hard_disk_flush();
+    bool memory_card = emu_memory_card_flush();
+
+    emu_hard_disk_take_flush_error();
+    emu_memory_card_take_flush_error();
+
+    quit_state = floppies && hard_disks && memory_card ? Quit_Saved : Quit_Confirm;
+    return quit_state == Quit_Saved;
+}
+
+bool application_is_quit_pending(void)
+{
+    return quit_state == Quit_Confirm;
+}
+
+void application_quit_without_saving(void)
+{
+    quit_state = Quit_Discard;
+}
+
+void application_cancel_quit(void)
+{
+    quit_state = Quit_None;
 }
 
 #if defined(__APPLE__)
@@ -749,61 +788,36 @@ static void sdl_events(void)
 
     while (SDL_PollEvent(&event))
     {
-        bool file_dialog_active = gui_file_dialog_is_active();
-
-        sdl_events_quit(&event);
-
-        if (running)
+        if ((event.type == SDL_EVENT_QUIT) || ((event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) &&
+            (event.window.windowID == SDL_GetWindowID(application_sdl_window))))
         {
-            sdl_events_app(&event);
-
-            if (!file_dialog_active && !game_focus_is_captured_mouse_event(&event))
-                ImGui_ImplSDL3_ProcessEvent(&event);
-
-            bool keyboard_captured = file_dialog_active || (ImGui::GetIO().WantCaptureKeyboard && !gui_main_window_active);
-            bool hotkey_consumed = false;
-
-            if (!keyboard_captured || (event.type == SDL_EVENT_KEY_UP))
-                hotkey_consumed = hotkeys_process_event(&event);
-
-            if (!file_dialog_active)
-                events_emu(&event, hotkey_consumed || keyboard_captured);
+            if (quit_state == Quit_None)
+                quit_state = Quit_Requested;
+            continue;
         }
+
+        bool file_dialog_active = gui_file_dialog_is_active();
+        sdl_events_app(&event);
+
+        if (!file_dialog_active && !game_focus_is_captured_mouse_event(&event))
+            ImGui_ImplSDL3_ProcessEvent(&event);
+
+        bool keyboard_captured = (quit_state != Quit_None) || file_dialog_active ||
+            (ImGui::GetIO().WantCaptureKeyboard && !gui_main_window_active);
+        bool hotkey_consumed = false;
+
+        if (!keyboard_captured || (event.type == SDL_EVENT_KEY_UP))
+            hotkey_consumed = hotkeys_process_event(&event);
+
+        if (!file_dialog_active)
+            events_emu(&event, hotkey_consumed || keyboard_captured);
     }
 
-    for (int i = 0; i < GT_MAX_GAMEPADS; i++)
-        gamepad_check_shortcuts(i);
-}
-
-static void sdl_events_quit(const SDL_Event* event)
-{
-    if (event->type == SDL_EVENT_QUIT)
+    if (quit_state == Quit_None)
     {
-        request_quit();
-        return;
+        for (int i = 0; i < GT_MAX_GAMEPADS; i++)
+            gamepad_check_shortcuts(i);
     }
-
-    if (event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event->window.windowID == SDL_GetWindowID(application_sdl_window))
-    {
-        request_quit();
-        return;
-    }
-}
-
-static void request_quit(void)
-{
-    bool floppies = emu_floppy_flush();
-    bool hard_disks = emu_hard_disk_flush();
-    bool memory_card = emu_memory_card_flush();
-
-    if (floppies && hard_disks && memory_card)
-        running = false;
-    else if (!hard_disks)
-        gui_hard_disks_open_quit_confirmation();
-    else if (!memory_card)
-        gui_memory_card_open_quit_confirmation();
-    else
-        gui_floppy_open_quit_confirmation();
 }
 
 static void sdl_events_app(const SDL_Event* event)
@@ -812,6 +826,9 @@ static void sdl_events_app(const SDL_Event* event)
     {
         case (SDL_EVENT_DROP_FILE):
         {
+            if (quit_state != Quit_None)
+                break;
+
             const char* dropped_filedir = event->drop.data;
             gui_load_rom(dropped_filedir);
             application_refocus_window();

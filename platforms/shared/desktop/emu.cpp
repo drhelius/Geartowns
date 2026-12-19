@@ -51,6 +51,7 @@
 #include "video/hires_crtc.h"
 #include "video/sprite.h"
 #include "video/video.h"
+#include "drive/hard_disk_image.h"
 #include "media/media_file.h"
 #if defined(GT_ENABLE_PHYSICAL_CDROM)
 #include "cdrom/cdrom_drive.h"
@@ -233,7 +234,7 @@ bool emu_init(bool host_audio)
     return true;
 }
 
-void emu_destroy(void)
+void emu_destroy(bool discard_changes)
 {
     if (loading_thread_active)
     {
@@ -251,16 +252,28 @@ void emu_destroy(void)
         save_key_map();
     }
 
-    if (!emu_floppy_flush())
-        Error("Unable to save one or more floppy disks on exit");
-
     save_cmos();
 
-    if (!emu_hard_disk_flush())
-        Error("Unable to save one or more hard disks on exit");
+    if (discard_changes)
+    {
+        for (int i = 0; i < GT_MAX_HARD_DISKS; i++)
+        {
+            HardDiskImage* image = geartowns->GetHardDisk(i);
+            if (image->GetUnflushedBlocks() != 0)
+                image->Discard();
+        }
+    }
+    else
+    {
+        if (!emu_floppy_flush())
+            Error("Unable to save one or more floppy disks on exit");
 
-    if (!emu_memory_card_flush())
-        Error("Unable to save the IC memory card on exit");
+        if (!emu_hard_disk_flush())
+            Error("Unable to save one or more hard disks on exit");
+
+        if (!emu_memory_card_flush())
+            Error("Unable to save the IC memory card on exit");
+    }
 
     runahead_destroy();
     rewind_destroy();

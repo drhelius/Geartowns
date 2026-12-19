@@ -28,20 +28,16 @@
 #include "gui_filedialogs.h"
 #include "gui_game.h"
 #include "gui_notifications.h"
-#include "application.h"
 #include "config.h"
 #include "emu.h"
-#include "emu_floppy.h"
 #include "emu_game.h"
 #include "emu_hard_disk.h"
-#include "emu_memory_card.h"
 #include "utils.h"
 
 static const int k_create_sizes_mb[5] = { 40, 100, 127, 250, 500 };
 static const char* create_sizes = "40 MB\0" "100 MB\0" "127 MB\0" "250 MB\0" "500 MB\0" "Custom\0\0";
 
 static bool open_create = false;
-static bool open_quit = false;
 static int dialog_id = 0;
 static int create_choice = 1;
 static int create_custom_mb = 100;
@@ -50,8 +46,6 @@ static bool create_formatted = true;
 
 static void disk_menu(int id);
 static void draw_create_popup(void);
-static void draw_quit_popup(void);
-static bool flush_disks(void);
 static void notify_attached(int id, const char* path, const char* message);
 static GT_Machine_Model current_model(void);
 
@@ -126,15 +120,7 @@ void gui_hard_disks_popups(void)
         ImGui::OpenPopup("New Blank Hard Disk");
     }
 
-    if (open_quit)
-    {
-        open_quit = false;
-        gui_dialog_in_use = true;
-        ImGui::OpenPopup("Unsaved Hard Disk Changes on Quit");
-    }
-
     draw_create_popup();
-    draw_quit_popup();
 }
 
 void gui_hard_disks_update(void)
@@ -224,11 +210,6 @@ void gui_hard_disks_dialog_create(int id, const char* path)
         message += path;
         gui_set_error_message(message.c_str());
     }
-}
-
-void gui_hard_disks_open_quit_confirmation(void)
-{
-    open_quit = true;
 }
 
 static void disk_menu(int id)
@@ -384,38 +365,6 @@ static void draw_create_popup(void)
     {
         gui_close_popup();
     }
-
-    ImGui::EndPopup();
-}
-
-static bool flush_disks(void)
-{
-    return emu_hard_disk_flush() && emu_floppy_flush() && emu_memory_card_flush();
-}
-
-static void draw_quit_popup(void)
-{
-    gui_center_next_window();
-
-    if (!ImGui::BeginPopupModal("Unsaved Hard Disk Changes on Quit", NULL, ImGuiWindowFlags_AlwaysAutoResize))
-        return;
-
-    ImGui::Text("Some hard disk changes could not be saved.\n");
-    ImGui::Text("Free some space or fix the file permissions and retry, or quit without them.\n\n");
-    ImGui::Separator();
-
-    for (int i = 0; i < GT_MAX_HARD_DISKS; i++)
-    {
-        Emu_HardDiskInfo info;
-        emu_hard_disk_get_info(i, &info);
-
-        if (info.unflushed != 0)
-            ImGui::Text("ID %d: %s", i, get_filename(info.path));
-    }
-
-    ImGui::Separator();
-
-    gui_draw_unsaved_quit_buttons(flush_disks, "Unable to save the hard disk changes.");
 
     ImGui::EndPopup();
 }

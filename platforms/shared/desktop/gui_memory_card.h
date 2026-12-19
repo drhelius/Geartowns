@@ -33,7 +33,6 @@ EXTERN bool gui_memory_card_load(const char* path);
 EXTERN bool gui_memory_card_insert(const char* path);
 EXTERN void gui_memory_card_dialog_insert(const char* path);
 EXTERN void gui_memory_card_dialog_create(const char* path);
-EXTERN void gui_memory_card_open_quit_confirmation(void);
 
 #undef GUI_MEMORY_CARD_IMPORT
 #undef EXTERN

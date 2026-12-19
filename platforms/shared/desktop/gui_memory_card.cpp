@@ -28,12 +28,9 @@
 #include "gui_filedialogs.h"
 #include "gui_game.h"
 #include "gui_notifications.h"
-#include "application.h"
 #include "config.h"
 #include "emu.h"
-#include "emu_floppy.h"
 #include "emu_game.h"
-#include "emu_hard_disk.h"
 #include "emu_memory_card.h"
 #include "utils.h"
 
@@ -43,7 +40,6 @@ static const char* create_sizes = "64 KB\0" "128 KB\0" "256 KB\0" "512 KB\0" "1 
 
 static bool open_create = false;
 static bool open_unsaved = false;
-static bool unsaved_quit = false;
 static int create_choice = 4;
 static u32 create_size = 1024 * 1024;
 
@@ -224,12 +220,6 @@ void gui_memory_card_dialog_create(const char* path)
     }
 }
 
-void gui_memory_card_open_quit_confirmation(void)
-{
-    unsaved_quit = true;
-    open_unsaved = true;
-}
-
 static void eject(void)
 {
     Emu_MemoryCardInfo info;
@@ -237,7 +227,6 @@ static void eject(void)
 
     if (!emu_memory_card_eject(false))
     {
-        unsaved_quit = false;
         open_unsaved = true;
         return;
     }
@@ -299,25 +288,17 @@ static void draw_unsaved_popup(void)
     emu_memory_card_get_info(&info);
 
     ImGui::Text("The IC memory card changes could not be saved.\n");
-    ImGui::Text("Free some space or fix the file permissions and retry, or %s without them.\n\n",
-        unsaved_quit ? "quit" : "eject the card");
+    ImGui::Text("Free some space or fix the file permissions and retry, or eject the card without them.\n\n");
     ImGui::Separator();
     ImGui::Text("%s", get_filename(info.path));
     ImGui::Separator();
 
     if (ImGui::Button("Retry", ImVec2(100, 0)))
     {
-        bool saved = unsaved_quit ? emu_memory_card_flush() && emu_hard_disk_flush() && emu_floppy_flush() :
-            emu_memory_card_eject(false);
-
-        if (saved)
+        if (emu_memory_card_eject(false))
         {
             gui_close_popup();
-
-            if (unsaved_quit)
-                application_confirm_quit();
-            else
-                gui_notify(gui_NotificationInfo, ICON_MD_EJECT, "IC memory card ejected", get_filename(info.path));
+            gui_notify(gui_NotificationInfo, ICON_MD_EJECT, "IC memory card ejected", get_filename(info.path));
         }
         else
             gui_set_error_message("Unable to save the IC memory card changes.");
@@ -325,17 +306,11 @@ static void draw_unsaved_popup(void)
 
     ImGui::SameLine();
 
-    if (ImGui::Button(unsaved_quit ? "Quit Without Saving" : "Eject Without Saving", ImVec2(160, 0)))
+    if (ImGui::Button("Eject Without Saving", ImVec2(160, 0)))
     {
         gui_close_popup();
-
-        if (unsaved_quit)
-            application_confirm_quit();
-        else
-        {
-            emu_memory_card_eject(true);
-            gui_notify(gui_NotificationInfo, ICON_MD_EJECT, "IC memory card ejected", get_filename(info.path));
-        }
+        emu_memory_card_eject(true);
+        gui_notify(gui_NotificationInfo, ICON_MD_EJECT, "IC memory card ejected", get_filename(info.path));
     }
 
     ImGui::SameLine();

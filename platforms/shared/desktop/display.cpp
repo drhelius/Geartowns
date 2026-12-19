@@ -96,7 +96,8 @@ void display_frame_throttle(void)
 {
     frame_time_end = SDL_GetPerformanceCounter();
 
-    if (emu_is_empty() || emu_is_paused() || emu_is_debug_idle() || !emu_is_audio_open() || emu_is_ffwd())
+    if (application_is_quit_pending() || emu_is_empty() || emu_is_paused() || emu_is_debug_idle() ||
+        !emu_is_audio_open() || emu_is_ffwd())
     {
         Uint64 count_per_sec = SDL_GetPerformanceFrequency();
         float elapsed = (float)(frame_time_end - frame_time_start) / (float)count_per_sec;

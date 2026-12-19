@@ -27,12 +27,10 @@
 #include "gui_filedialogs.h"
 #include "gui_game.h"
 #include "gui_notifications.h"
-#include "application.h"
 #include "config.h"
 #include "emu.h"
 #include "emu_floppy.h"
 #include "emu_game.h"
-#include "emu_memory_card.h"
 #include "utils.h"
 #include "debug/gui_debug.h"
 
@@ -61,7 +59,6 @@ static std::string blank_folder;
 static bool open_dirty = false;
 static bool open_discard = false;
 static bool open_blank = false;
-static bool open_quit = false;
 static bool open_second = false;
 static std::string second_path;
 static std::string second_name;
@@ -73,8 +70,6 @@ static void clear_pending(void);
 static void draw_dirty_popup(void);
 static void draw_discard_popup(void);
 static void draw_blank_popup(void);
-static void draw_quit_popup(void);
-static bool flush_floppies(void);
 static void draw_second_popup(void);
 static int machine_drives(void);
 static void drive_menu(int drive);
@@ -312,13 +307,6 @@ void gui_floppy_popups(void)
         ImGui::OpenPopup(blank_folder.empty() ? "New Blank Disk" : "New Disk From Folder");
     }
 
-    if (open_quit)
-    {
-        open_quit = false;
-        gui_dialog_in_use = true;
-        ImGui::OpenPopup("Unsaved Floppy Changes on Quit");
-    }
-
     if (open_second)
     {
         open_second = false;
@@ -329,7 +317,6 @@ void gui_floppy_popups(void)
     draw_dirty_popup();
     draw_discard_popup();
     draw_blank_popup();
-    draw_quit_popup();
     draw_second_popup();
 }
 
@@ -401,11 +388,6 @@ void gui_floppy_dialog_add_files(int drive, const std::vector<std::string>& file
     snprintf(detail, sizeof(detail), "%u replaced %s", result.replaced, result.replaced == 1 ? "a file" : "files");
     gui_notify(gui_NotificationSuccess, ICON_MD_SAVE, message, result.replaced > 0 ? detail : NULL);
     notify_files(result);
-}
-
-void gui_floppy_open_quit_confirmation(void)
-{
-    open_quit = true;
 }
 
 static bool request(int drive, Floppy_Action action, const char* path, int index)
@@ -713,47 +695,6 @@ static void draw_second_popup(void)
     {
         gui_close_popup();
     }
-
-    ImGui::EndPopup();
-}
-
-static bool flush_floppies(void)
-{
-    return emu_floppy_flush() && emu_memory_card_flush();
-}
-
-static void draw_quit_popup(void)
-{
-    gui_center_next_window();
-
-    if (!ImGui::BeginPopupModal("Unsaved Floppy Changes on Quit", NULL, ImGuiWindowFlags_AlwaysAutoResize))
-        return;
-
-    ImGui::Text("Some floppy changes could not be saved.\n");
-    ImGui::Text("Use Save As to write them to another file, or quit without them.\n\n");
-    ImGui::Separator();
-
-    for (int i = 0; i < config_floppy_drives; i++)
-    {
-        Emu_FloppyInfo info;
-        emu_floppy_get_info(i, &info);
-
-        if (!info.dirty)
-            continue;
-
-        ImGui::PushID(i);
-        ImGui::Text("Floppy %d: %s", i + 1, info.path[0] ? get_filename(info.path) : "Saved-state image");
-        ImGui::SameLine();
-
-        if (ImGui::Button("Save As..."))
-            gui_file_dialog_save_floppy(i);
-
-        ImGui::PopID();
-    }
-
-    ImGui::Separator();
-
-    gui_draw_unsaved_quit_buttons(flush_floppies, "Unable to save the floppy changes.");
 
     ImGui::EndPopup();
 }

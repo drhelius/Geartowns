@@ -34,7 +34,6 @@ EXTERN bool gui_hard_disks_attach(int id, const char* path);
 EXTERN bool gui_hard_disks_is_pending(void);
 EXTERN void gui_hard_disks_dialog_attach(int id, const char* path);
 EXTERN void gui_hard_disks_dialog_create(int id, const char* path);
-EXTERN void gui_hard_disks_open_quit_confirmation(void);
 
 #undef GUI_HARD_DISKS_IMPORT
 #undef EXTERN

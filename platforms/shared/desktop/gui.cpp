@@ -76,6 +76,7 @@ static bool output_captured = false;
 static void main_window(void);
 static void update_output_focus(bool output_was_focused);
 static void show_error_window(void);
+static void show_quit_popup(void);
 static void show_loading_popup(void);
 static void update_key_mapper_pointer(const ImVec2& min, const ImVec2& max);
 static void select_save_slot(int slot);
@@ -269,7 +270,10 @@ void gui_render(void)
 
     show_loading_popup();
     gui_notifications_render();
-    show_error_window();
+    if (application_is_quit_pending())
+        show_quit_popup();
+    else
+        show_error_window();
 
     if (!config_debug.debug && !emu_is_empty())
     {
@@ -712,31 +716,87 @@ void gui_close_popup(void)
     gui_dialog_in_use = false;
 }
 
-void gui_draw_unsaved_quit_buttons(bool (*retry)(void), const char* error)
+static void show_quit_popup(void)
 {
-    if (ImGui::Button("Retry", ImVec2(100, 0)))
+    const char* title = "Unsaved Changes on Quit";
+    gui_dialog_in_use = true;
+    if (!ImGui::IsPopupOpen(title))
+        ImGui::OpenPopup(title);
+
+    gui_center_next_window();
+    if (!ImGui::BeginPopupModal(title, NULL, ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+
+    bool unsaved = false;
+    for (int i = 0; i < config_floppy_drives; i++)
     {
-        if (retry())
-        {
-            gui_close_popup();
-            application_confirm_quit();
-        }
-        else
-            gui_set_error_message(error);
+        Emu_FloppyInfo info;
+        if (!emu_floppy_get_info(i, &info) || !info.dirty)
+            continue;
+
+        unsaved = true;
+        ImGui::PushID(i);
+        ImGui::Text("Floppy %d: %s", i + 1, info.path[0] ? get_filename(info.path) : "Saved-state image");
+        ImGui::SameLine();
+        if (ImGui::Button("Save As..."))
+            gui_file_dialog_save_floppy(i);
+        ImGui::PopID();
     }
 
-    ImGui::SameLine();
-
-    if (ImGui::Button("Quit Without Saving", ImVec2(160, 0)))
+    for (int i = 0; i < GT_MAX_HARD_DISKS; i++)
     {
-        gui_close_popup();
-        application_confirm_quit();
+        Emu_HardDiskInfo info;
+        if (emu_hard_disk_get_info(i, &info) && info.unflushed)
+        {
+            unsaved = true;
+            ImGui::Text("Hard disk ID %d: %s", i, get_filename(info.path));
+        }
+    }
+
+    Emu_MemoryCardInfo card;
+    if (emu_memory_card_get_info(&card) && card.dirty)
+    {
+        unsaved = true;
+        ImGui::Text("IC memory card: %s", get_filename(card.path));
+    }
+
+    if (unsaved)
+        ImGui::Text("These changes could not be saved. Retry or quit without them.");
+    else
+        ImGui::Text("All changes have been saved.");
+
+    ImGui::Separator();
+    ImGui::BeginDisabled(gui_file_dialog_is_active());
+
+    if (ImGui::Button(unsaved ? "Retry" : "Quit", ImVec2(100, 0)))
+    {
+        if (application_try_quit())
+            gui_close_popup();
+        else
+            gui_set_error_message("Unable to save all changes. Check free space and file permissions.");
+    }
+
+    if (unsaved)
+    {
+        ImGui::SameLine();
+        if (ImGui::Button("Quit Without Saving", ImVec2(160, 0)))
+        {
+            gui_close_popup();
+            application_quit_without_saving();
+        }
     }
 
     ImGui::SameLine();
 
     if (ImGui::Button("Cancel", ImVec2(100, 0)))
+    {
         gui_close_popup();
+        application_cancel_quit();
+    }
+
+    ImGui::EndDisabled();
+    show_error_window();
+    ImGui::EndPopup();
 }
 
 float gui_get_combo_width(float text_width)

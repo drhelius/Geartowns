@@ -493,7 +493,7 @@ void gui_file_dialog_process_results(void)
 bool gui_file_dialog_is_active(void)
 {
     finish_dialog();
-    return dialog_active;
+    return dialog_active || (pending_dialog_id != FileDialog_None);
 }
 
 static bool begin_dialog(void)

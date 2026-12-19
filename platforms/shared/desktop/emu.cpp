@@ -112,6 +112,7 @@ static void reset_buffers(void);
 static void set_debug_start_state(void);
 static void leave_breakpoint(void);
 static void reset_run_state(void);
+static void on_machine_changed(void);
 static const char* get_configurated_dir(int option, const char* path);
 static void update_hard_disk_marks(void);
 static void get_video_recording_size(const GT_Runtime_Info& runtime, int* width, int* height);
@@ -1245,10 +1246,7 @@ void emu_debug_state_restored(void)
     reset_mcp_audio();
 
     geartowns->GetI386()->ResetDebuggerExecutionState();
-    emu_debug_command = Debug_Command_None;
-    emu_debug_step_frames_pending = 0;
-    emu_debug_pc_changed = true;
-    emu_machine_generation++;
+    on_machine_changed();
 }
 
 void emu_input_state_restored(void)
@@ -2245,12 +2243,22 @@ const u8* emu_get_rgba_frame(int width, int height)
     return rgba_frame_buffer;
 }
 
-static void reset_run_state(void)
+static void on_machine_changed(void)
 {
     emu_debug_command = Debug_Command_None;
+    emu_debug_step_frames_pending = 0;
     emu_debug_pc_changed = true;
-    emu_frame_counter = 0;
     emu_machine_generation++;
+    input_macro_stop();
+
+    if (IsValidPointer(mcp_manager))
+        mcp_manager->ReleasePendingButtons();
+}
+
+static void reset_run_state(void)
+{
+    on_machine_changed();
+    emu_frame_counter = 0;
     load_ffwd = false;
     reset_buffers();
     emu_audio_reset();

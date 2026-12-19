@@ -18,6 +18,7 @@
  */
 
 #include "gui_debug_memory_provider.h"
+#include <utility>
 
 #include "../emu.h"
 #include "media/firmware.h"
@@ -121,19 +122,11 @@ void DebugMemoryProvider::Update()
     {
         m_request_undo = false;
 
-        if (!m_undo_history.empty())
+        if (!m_undo_history.empty() && ApplyTransaction(m_undo_history.back(), true))
         {
-            WriteTransaction transaction = m_undo_history.back();
+            m_redo_history.push_back(std::move(m_undo_history.back()));
             m_undo_history.pop_back();
-            std::vector<u8> after = transaction.after;
-            transaction.after = transaction.before;
-
-            if (ApplyTransaction(transaction, false))
-            {
-                transaction.after = after;
-                m_redo_history.push_back(transaction);
-                SetMessage("Memory edit undone");
-            }
+            SetMessage("Memory edit undone");
         }
     }
 
@@ -141,35 +134,30 @@ void DebugMemoryProvider::Update()
     {
         m_request_redo = false;
 
-        if (!m_redo_history.empty())
+        if (!m_redo_history.empty() && ApplyTransaction(m_redo_history.back()))
         {
-            WriteTransaction transaction = m_redo_history.back();
+            m_undo_history.push_back(std::move(m_redo_history.back()));
             m_redo_history.pop_back();
-
-            if (ApplyTransaction(transaction, false))
-            {
-                m_undo_history.push_back(transaction);
-                SetMessage("Memory edit redone");
-            }
+            SetMessage("Memory edit redone");
         }
     }
 
     for (size_t i = 0; i < m_pending_writes.size(); i++)
     {
-        WriteTransaction transaction = m_pending_writes[i];
+        WriteTransaction& transaction = m_pending_writes[i];
 
-        if (!transaction.undo)
+        if (!transaction.undoable)
         {
             char message[GT_DEBUG_MEMORY_REASON_SIZE];
             strncpy_fit(message, m_last_message, sizeof(message));
-            ApplyTransaction(transaction, false);
+            ApplyTransaction(transaction);
             SetMessage(message);
             continue;
         }
 
-        if (ApplyTransaction(transaction, true))
+        if (ApplyTransaction(transaction))
         {
-            m_undo_history.push_back(transaction);
+            m_undo_history.push_back(std::move(transaction));
             m_redo_history.clear();
             SetMessage("Memory edit applied at an emulation safe point");
         }
@@ -469,8 +457,16 @@ bool DebugMemoryProvider::QueueWrite(const GT_Debug_Memory_Address& address, con
     transaction.address = address;
     transaction.after.assign(data, data + size);
     transaction.map_generation = GetMapGeneration();
-    transaction.undo = undo;
-    m_pending_writes.push_back(transaction);
+    transaction.machine_generation = emu_machine_generation;
+    transaction.undoable = undo;
+
+    if (undo && !ResolveSpans(transaction))
+    {
+        SetMessage("Memory edit rejected: address is unavailable");
+        return false;
+    }
+
+    m_pending_writes.push_back(std::move(transaction));
 
     if (undo)
         SetMessage("Memory edit queued for the next safe point");
@@ -490,12 +486,13 @@ bool DebugMemoryProvider::WriteNow(const GT_Debug_Memory_Address& address, const
     transaction.address = address;
     transaction.after.assign(data, data + size);
     transaction.map_generation = GetMapGeneration();
-    transaction.undo = true;
+    transaction.machine_generation = emu_machine_generation;
+    transaction.undoable = true;
 
-    if (!ApplyTransaction(transaction, true))
+    if (!ApplyTransaction(transaction))
         return false;
 
-    m_undo_history.push_back(transaction);
+    m_undo_history.push_back(std::move(transaction));
     m_redo_history.clear();
     SetMessage("Memory edit applied");
     return true;
@@ -760,8 +757,48 @@ bool DebugMemoryProvider::ReadExternalRegion(int id, u32 offset, u8* data, GT_De
     return IsValidPointer(source);
 }
 
-bool DebugMemoryProvider::WriteBlock(const GT_Debug_Memory_Address& address, const u8* data, u32 size)
+bool DebugMemoryProvider::ResolveSpans(WriteTransaction& transaction) const
 {
+    const GT_Debug_Memory_Address& address = transaction.address;
+    if (address.space != GT_DEBUG_MEMORY_LINEAR && address.space != GT_DEBUG_MEMORY_LOGICAL)
+        return true;
+
+    u32 size = (u32)transaction.after.size();
+    if ((u64)address.address + size > 0x100000000ULL)
+        return false;
+
+    bool verify = !transaction.spans.empty();
+    u32 offset = 0;
+    size_t index = 0;
+
+    while (offset < size)
+    {
+        GT_Debug_Memory_Address current = address;
+        current.address += offset;
+        PhysicalSpan span;
+        span.size = TranslateSpan(current, size - offset, span.address);
+        if (!span.size)
+            return false;
+
+        if (verify)
+        {
+            if (index >= transaction.spans.size() || transaction.spans[index].address != span.address ||
+                transaction.spans[index].size != span.size)
+                return false;
+        }
+        else
+            transaction.spans.push_back(span);
+
+        offset += span.size;
+        index++;
+    }
+
+    return index == transaction.spans.size();
+}
+
+bool DebugMemoryProvider::WriteBlock(const WriteTransaction& transaction, const u8* data, u32 size)
+{
+    const GT_Debug_Memory_Address& address = transaction.address;
     GeartownsCore* core = emu_get_core();
 
     if (!IsValidPointer(core) || !IsValidPointer(core->GetMemory()))
@@ -778,39 +815,20 @@ bool DebugMemoryProvider::WriteBlock(const GT_Debug_Memory_Address& address, con
     if (address.space == GT_DEBUG_MEMORY_BUS)
         return memory->DebugWriteBusBlock(address.address, data, size);
 
-    if (address.space != GT_DEBUG_MEMORY_LINEAR && address.space != GT_DEBUG_MEMORY_LOGICAL)
+    if (transaction.spans.empty())
         return false;
 
-    if ((u64)address.address + size > 0x100000000ULL)
-        return false;
-
-    struct PhysicalSpan
+    for (size_t i = 0; i < transaction.spans.size(); i++)
     {
-        u32 address;
-        u32 size;
-    };
-
-    std::vector<PhysicalSpan> spans;
-    u32 offset = 0;
-
-    while (offset < size)
-    {
-        GT_Debug_Memory_Address current = address;
-        current.address += offset;
-        PhysicalSpan span;
-        span.size = TranslateSpan(current, size - offset, span.address);
-
-        if (!span.size || !memory->DebugCanWritePhysicalBlock(span.address, span.size))
+        const PhysicalSpan& span = transaction.spans[i];
+        if (!memory->DebugCanWritePhysicalBlock(span.address, span.size))
             return false;
-
-        spans.push_back(span);
-        offset += span.size;
     }
 
-    offset = 0;
-    for (size_t i = 0; i < spans.size(); i++)
+    u32 offset = 0;
+    for (size_t i = 0; i < transaction.spans.size(); i++)
     {
-        const PhysicalSpan& span = spans[i];
+        const PhysicalSpan& span = transaction.spans[i];
         if (!memory->DebugWritePhysicalBlock(span.address, data + offset, span.size))
             return false;
 
@@ -829,51 +847,44 @@ bool DebugMemoryProvider::HasMediaImageRegion() const
         media->GetSize() > 0;
 }
 
-bool DebugMemoryProvider::ApplyTransaction(WriteTransaction& transaction, bool capture_before)
+bool DebugMemoryProvider::ApplyTransaction(WriteTransaction& transaction, bool undo)
 {
+    if (transaction.machine_generation != emu_machine_generation || transaction.map_generation != GetMapGeneration())
+    {
+        SetMessage("Memory edit rejected: the machine or memory map changed");
+        return false;
+    }
+
+    if (!ResolveSpans(transaction))
+    {
+        SetMessage("Memory edit rejected: the address changed or is unavailable");
+        return false;
+    }
+
     u32 size = (u32)transaction.after.size();
+    std::vector<u8> data(size);
+    std::vector<GT_Debug_Memory_Status> status(size);
+    ReadBlock(transaction.address, &data[0], &status[0], size, NULL);
 
-    if (size == 0 || !ValidateWritable(transaction.address, size))
+    for (u32 i = 0; i < size; i++)
     {
-        SetMessage("Memory edit rejected: range is read-only or unavailable");
-        return false;
+        if (status[i] != GT_DEBUG_MEMORY_VALID)
+        {
+            SetMessage("Memory edit rejected: range is read-only or unavailable");
+            return false;
+        }
     }
 
-    if (transaction.map_generation != GetMapGeneration())
-    {
-        SetMessage("Memory edit rejected: the memory map changed");
-        return false;
-    }
+    if (transaction.undoable && transaction.before.empty())
+        transaction.before.swap(data);
 
-    if (capture_before)
-    {
-        transaction.before.resize(size);
-        std::vector<GT_Debug_Memory_Status> status(size);
-        ReadBlock(transaction.address, &transaction.before[0], &status[0], size, NULL);
-    }
-
-    if (!WriteBlock(transaction.address, &transaction.after[0], size))
+    if (!WriteBlock(transaction, undo ? &transaction.before[0] : &transaction.after[0], size))
     {
         SetMessage("Memory edit was not accepted by the selected source");
         return false;
     }
 
     m_changed = true;
-    return true;
-}
-
-bool DebugMemoryProvider::ValidateWritable(const GT_Debug_Memory_Address& address, u32 size) const
-{
-    std::vector<u8> data(size);
-    std::vector<GT_Debug_Memory_Status> status(size);
-    ReadBlock(address, &data[0], &status[0], size, NULL);
-
-    for (u32 i = 0; i < size; i++)
-    {
-        if (status[i] != GT_DEBUG_MEMORY_VALID)
-            return false;
-    }
-
     return true;
 }
 

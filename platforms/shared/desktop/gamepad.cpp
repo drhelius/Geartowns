@@ -30,6 +30,15 @@
 #define GAMEPAD_IMPORT
 #include "gamepad.h"
 
+static const int k_gamepad_key_buttons[GT_GAMEPAD_INPUT_LEFT_STICK_UP] =
+{
+    SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
+    SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
+    SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+    GAMEPAD_VBTN_AXIS_BASE + SDL_GAMEPAD_AXIS_LEFT_TRIGGER, GAMEPAD_VBTN_AXIS_BASE + SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,
+    SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_START
+};
+
 static bool gamepad_shortcut_prev[GT_MAX_GAMEPADS][config_HotkeyIndex_COUNT] = { };
 
 static void notify_gamepad(int player, SDL_Gamepad* controller, bool connected);
@@ -373,6 +382,22 @@ int gamepad_get_detected(Gamepad_Detected_Info* out_list, int max_count)
 
     SDL_free(gamepads);
     return result;
+}
+
+void gamepad_read_state(SDL_Gamepad* controller, GT_Host_Gamepad_State* state)
+{
+    state->buttons = 0;
+
+    for (int i = 0; i < GT_GAMEPAD_INPUT_LEFT_STICK_UP; i++)
+    {
+        if (gamepad_get_button(controller, k_gamepad_key_buttons[i]))
+            state->buttons |= 1u << i;
+    }
+
+    state->axes[GT_GAMEPAD_AXIS_LEFT_X] = SDL_GetGamepadAxis(controller, SDL_GAMEPAD_AXIS_LEFTX);
+    state->axes[GT_GAMEPAD_AXIS_LEFT_Y] = SDL_GetGamepadAxis(controller, SDL_GAMEPAD_AXIS_LEFTY);
+    state->axes[GT_GAMEPAD_AXIS_RIGHT_X] = SDL_GetGamepadAxis(controller, SDL_GAMEPAD_AXIS_RIGHTX);
+    state->axes[GT_GAMEPAD_AXIS_RIGHT_Y] = SDL_GetGamepadAxis(controller, SDL_GAMEPAD_AXIS_RIGHTY);
 }
 
 void gamepad_check_shortcuts(int controller)

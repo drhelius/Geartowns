@@ -34,6 +34,7 @@
 #include "display.h"
 #include "gamepad.h"
 #include "emu.h"
+#include "emu_game.h"
 #include "hotkeys.h"
 #include "license.h"
 #include "backers.h"
@@ -88,6 +89,79 @@ void gui_popup_modal_keyboard()
         }
 
         if (ImGui::Button("Cancel", ImVec2(120, 0)))
+        {
+            gui_dialog_in_use = false;
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+}
+
+void gui_popup_modal_gamepad_key(int pad, int input)
+{
+    gui_center_next_window();
+
+    if (ImGui::BeginPopupModal("Gamepad Key Configuration", NULL, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        gui_dialog_in_use = true;
+        int setting = Emu_Game_Setting_GamepadKeys1 + pad * GT_GAMEPAD_INPUT_COUNT + input;
+        int current = emu_game_get(setting);
+        int target = -1;
+        ImGui::Text("Press a key for %s on Host Gamepad %d", k_gamepad_inputs[input].name, pad + 1);
+        ImGui::Text("or choose an FM Towns key or mouse button.");
+        ImGui::Separator();
+
+        ImGui::SetNextItemWidth(244.0f);
+
+        if (ImGui::BeginCombo("##towns_key", GamepadKeys::GetTargetLabel(current)))
+        {
+            for (int i = GT_KEY_NONE + 1; i < GT_KEY_COUNT; i++)
+            {
+                if (!KeyMap::GetKeyName((GT_Keys)i))
+                    continue;
+
+                if (ImGui::Selectable(GamepadKeys::GetTargetLabel(i), current == i))
+                    target = i;
+
+                if (current == i)
+                    ImGui::SetItemDefaultFocus();
+            }
+
+            ImGui::EndCombo();
+        }
+        else
+        {
+            int count = 0;
+            const bool* state = SDL_GetKeyboardState(&count);
+            KeyMap* map = emu_get_core()->GetKeyMap();
+
+            for (int sc = 1; (sc < MIN(count, GT_HOST_KEY_COUNT)) && (target < 0); sc++)
+            {
+                if (!state[sc])
+                    continue;
+
+                const GT_Key_Map_Entry& entry = map->GetLayerEntry(GT_KEY_MAP_BUILT_IN, (u16)sc);
+
+                if (entry.count == 1)
+                    target = entry.keys[0];
+            }
+        }
+
+        if (ImGui::Button("Left Click", ImVec2(120, 0)))
+            target = GT_GAMEPAD_TARGET_MOUSE_LEFT;
+
+        ImGui::SameLine();
+
+        if (ImGui::Button("Right Click", ImVec2(120, 0)))
+            target = GT_GAMEPAD_TARGET_MOUSE_RIGHT;
+
+        bool cancel = ImGui::Button("Cancel", ImVec2(120, 0));
+
+        if (target >= 0)
+            emu_game_set(setting, target);
+
+        if (cancel || (target >= 0))
         {
             gui_dialog_in_use = false;
             ImGui::CloseCurrentPopup();

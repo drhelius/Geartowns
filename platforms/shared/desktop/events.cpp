@@ -24,6 +24,7 @@
 #include "emu_game.h"
 #include "gamepad.h"
 #include "gui.h"
+#include "gui_filedialogs.h"
 #include "game_focus.h"
 
 #define EVENTS_IMPORT
@@ -32,6 +33,8 @@
 static u16 input_last_buttons[GT_MAX_GAMEPADS] = { };
 static bool input_updated = false;
 static u16 mouse_buttons = 0;
+static u16 gamepad_mouse_buttons = 0;
+static GamepadKeys gamepad_keys[GT_MAX_GAMEPADS];
 static float mouse_remainder_x = 0.0f;
 static float mouse_remainder_y = 0.0f;
 static bool keyboard_scancode_down[SDL_SCANCODE_COUNT] = { };
@@ -130,6 +133,58 @@ void events_emu(void)
     input_updated = true;
 }
 
+void events_update_gamepad_keys(bool move_mouse)
+{
+    if ((emu_game_get(Emu_Game_Setting_GamepadUse1) != GT_GAMEPAD_USE_KEYS) &&
+        (emu_game_get(Emu_Game_Setting_GamepadUse2) != GT_GAMEPAD_USE_KEYS))
+        return;
+
+    bool active = events_is_keyboard_active() && SDL_GetKeyboardFocus() && !gui_file_dialog_is_active() &&
+        !emu_key_mapper_is_open();
+    int mouse = mouse_get_controller();
+    GT_Gamepad_Output output = { };
+
+    for (int pad = 0; pad < GT_MAX_GAMEPADS; pad++)
+    {
+        SDL_Gamepad* controller = gamepad_controller[pad];
+
+        if (!active || !IsValidPointer(controller) ||
+            (emu_game_get(Emu_Game_Setting_GamepadUse1 + pad) != GT_GAMEPAD_USE_KEYS))
+        {
+            gamepad_keys[pad].Reset();
+            continue;
+        }
+
+        GT_Host_Gamepad_State state;
+        GT_Gamepad_Mapping mapping;
+        gamepad_read_state(controller, &state);
+        emu_game_get_gamepad(pad, &mapping);
+        gamepad_keys[pad].Update(state, mapping, output);
+
+        if (move_mouse && (mouse >= 0))
+        {
+            int dx, dy;
+            gamepad_keys[pad].MoveMouse(state, mapping, dx, dy);
+
+            if ((dx != 0) || (dy != 0))
+                emu_set_mouse_delta((GT_Controllers)mouse, dx, dy);
+        }
+        else
+            gamepad_keys[pad].Reset();
+    }
+
+    emu_get_core()->GetKeyMap()->SetPadKeys(output.keys);
+
+    if (mouse < 0)
+        output.mouse_buttons = 0;
+
+    if (gamepad_mouse_buttons != output.mouse_buttons)
+    {
+        gamepad_mouse_buttons = output.mouse_buttons;
+        input_update();
+    }
+}
+
 void events_sync_input(void)
 {
     events_release_keyboard();
@@ -185,8 +240,22 @@ void events_release_mouse(void)
     mouse_remainder_x = 0.0f;
     mouse_remainder_y = 0.0f;
 
+    for (int i = 0; i < GT_MAX_GAMEPADS; i++)
+        gamepad_keys[i].Reset();
+
     if (controller >= 0)
+    {
         emu_clear_mouse((GT_Controllers)controller);
+
+        if (gamepad_mouse_buttons != 0)
+        {
+            GT_GamePad_State state = input_build_state(controller);
+            state.buttons &= GT_GAMEPAD_A | GT_GAMEPAD_B;
+            emu_set_gamepad_state((GT_Controllers)controller, state);
+        }
+    }
+
+    gamepad_mouse_buttons = 0;
 }
 
 bool events_is_keyboard_active(void)
@@ -224,7 +293,7 @@ static void input_update(void)
             state.buttons &= GT_GAMEPAD_A | GT_GAMEPAD_B;
 
             if (controller == mouse_get_controller())
-                state.buttons |= mouse_buttons;
+                state.buttons |= mouse_buttons | gamepad_mouse_buttons;
         }
 
         state.buttons = input_filter_opposing_directions(controller, state.buttons);
@@ -263,7 +332,7 @@ static GT_GamePad_State input_build_state(int controller)
 
     SDL_Gamepad* gamepad = gamepad_controller[controller];
 
-    if (!IsValidPointer(gamepad))
+    if (!IsValidPointer(gamepad) || (emu_game_get(Emu_Game_Setting_GamepadUse1 + controller) == GT_GAMEPAD_USE_KEYS))
         return state;
 
     const config_Input_Gamepad& mapping = config_input_gamepad[controller];

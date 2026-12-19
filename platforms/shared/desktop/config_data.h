@@ -23,6 +23,7 @@
 #include <SDL3/SDL.h>
 #include <string>
 #include "geartowns.h"
+#include "input/gamepad_keys.h"
 
 static const int config_version = 10;
 static const int config_minimum_version = 5;
@@ -460,6 +461,7 @@ EXTERN config_Rewind config_rewind;
 EXTERN config_Input config_input;
 EXTERN config_Input_Keyboard config_input_keyboard[GT_MAX_GAMEPADS];
 EXTERN config_Input_Gamepad config_input_gamepad[GT_MAX_GAMEPADS];
+EXTERN GT_Gamepad_Mapping config_input_gamepad_keys[GT_MAX_GAMEPADS];
 EXTERN config_Input_Gamepad_Shortcuts config_input_gamepad_shortcuts[GT_MAX_GAMEPADS];
 EXTERN config_Hotkey config_hotkeys[config_HotkeyIndex_COUNT];
 EXTERN config_Debug config_debug;

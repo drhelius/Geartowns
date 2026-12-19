@@ -320,6 +320,7 @@ void emu_update(void)
     }
 
     update_key_map();
+    events_update_gamepad_keys(!geartowns->IsPaused() && !rewind_is_active() && !emu_is_debug_idle());
 
     if (geartowns->GetKeyMapper()->IsOpen())
     {

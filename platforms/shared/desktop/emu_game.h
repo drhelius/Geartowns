@@ -44,7 +44,17 @@ enum Emu_Game_Setting
     Emu_Game_Setting_CDROMSpeed,
     Emu_Game_Setting_FastDiskTiming,
     Emu_Game_Setting_MidiMusic,
-    Emu_Game_Setting_Count
+    Emu_Game_Setting_GamepadUse1,
+    Emu_Game_Setting_GamepadUse2,
+    Emu_Game_Setting_GamepadMouse1,
+    Emu_Game_Setting_GamepadMouse2,
+    Emu_Game_Setting_GamepadSpeed1,
+    Emu_Game_Setting_GamepadSpeed2,
+    Emu_Game_Setting_GamepadZone1,
+    Emu_Game_Setting_GamepadZone2,
+    Emu_Game_Setting_GamepadKeys1,
+    Emu_Game_Setting_GamepadKeys2 = Emu_Game_Setting_GamepadKeys1 + GT_GAMEPAD_INPUT_COUNT,
+    Emu_Game_Setting_Count = Emu_Game_Setting_GamepadKeys2 + GT_GAMEPAD_INPUT_COUNT
 };
 
 enum Emu_Game_Disk
@@ -70,6 +80,8 @@ EXTERN const char* emu_game_get_name(void);
 EXTERN const char* emu_game_get_content_path(void);
 EXTERN int emu_game_get(int setting);
 EXTERN void emu_game_set(int setting, int value);
+EXTERN void emu_game_get_gamepad(int pad, GT_Gamepad_Mapping* mapping);
+EXTERN void emu_game_reset_gamepad_keys(int pad);
 EXTERN void emu_game_set_session(int setting, int value);
 EXTERN void emu_game_clear_session(void);
 EXTERN int emu_game_get_source(int setting);

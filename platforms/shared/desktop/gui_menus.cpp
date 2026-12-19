@@ -1975,6 +1975,164 @@ static void menu_input_controller(int port)
     }
 }
 
+static void gamepad_choice(const char* label, int setting, const GT_Gamepad_Info* choices, int count)
+{
+    if (!gui_begin_game_menu(label, setting))
+        return;
+
+    int current = emu_game_get(setting);
+    float width = 0.0f;
+
+    for (int i = 0; i < count; i++)
+        width = MAX(width, ImGui::CalcTextSize(choices[i].name).x);
+
+    ImGui::SetNextItemWidth(gui_get_combo_width(width));
+
+    if (gui_begin_game_combo("##choice", choices[current].name, setting))
+    {
+        for (int i = 0; i < count; i++)
+        {
+            if (ImGui::Selectable(choices[i].name, current == i))
+                emu_game_set(setting, i);
+        }
+
+        ImGui::EndCombo();
+    }
+    else if (ImGui::IsItemHovered())
+    {
+        ImGui::BeginTooltip();
+        ImGui::Text("Keyboard and Mouse uses the FM Towns keyboard and");
+        ImGui::Text("the port configured as Mouse in FM Towns Ports.");
+        gui_draw_game_source_tooltip(setting);
+        ImGui::EndTooltip();
+    }
+
+    ImGui::EndMenu();
+}
+
+static void gamepad_mouse_slider(const char* id, int setting, int minimum, int maximum, const char* format)
+{
+    static int editing = -1;
+    static int pending = 0;
+    int value = editing == setting ? pending : emu_game_get(setting);
+    bool pushed = gui_push_game_source_color(setting);
+
+    if (ImGui::SliderInt(id, &value, minimum, maximum, format, ImGuiSliderFlags_AlwaysClamp))
+    {
+        editing = setting;
+        pending = value;
+    }
+
+    if (pushed)
+        ImGui::PopStyleColor();
+
+    if (ImGui::IsItemDeactivatedAfterEdit())
+    {
+        emu_game_set(setting, value);
+        editing = -1;
+    }
+}
+
+static void gamepad_key_mapping(int pad, int mouse)
+{
+    static int configured_input = 0;
+    int first = Emu_Game_Setting_GamepadKeys1 + pad * GT_GAMEPAD_INPUT_COUNT;
+    float offset = 0.0f;
+
+    for (int i = 0; i < GT_GAMEPAD_INPUT_COUNT; i++)
+        offset = MAX(offset, ImGui::CalcTextSize(k_gamepad_inputs[i].name).x);
+
+    offset += ImGui::CalcTextSize(": ").x + ImGui::GetStyle().ItemSpacing.x;
+
+    for (int i = 0; i < GT_GAMEPAD_INPUT_COUNT; i++)
+    {
+        if ((i == GT_GAMEPAD_INPUT_DPAD_UP) || (i == GT_GAMEPAD_INPUT_L1) || (i == GT_GAMEPAD_INPUT_BACK) ||
+            (i == GT_GAMEPAD_INPUT_LEFT_STICK_UP) || (i == GT_GAMEPAD_INPUT_RIGHT_STICK_UP))
+            ImGui::Separator();
+
+        bool disabled = GamepadKeys::MovesMouse(mouse, i);
+        int target = emu_game_get(first + i);
+        ImGui::PushID(i);
+        ImGui::BeginDisabled(disabled);
+        ImGui::Text("%s:", k_gamepad_inputs[i].name);
+        ImGui::SameLine(offset);
+        bool pushed = gui_push_game_source_color(first + i);
+        bool clicked = ImGui::Button(disabled ? "Mouse" : GamepadKeys::GetTargetLabel(target), ImVec2(140, 0));
+
+        if (pushed)
+            ImGui::PopStyleColor();
+
+        if (pushed && ImGui::IsItemHovered())
+            ImGui::SetTooltip("Changed for this game only.");
+
+        ImGui::SameLine();
+
+        if (ImGui::Button("X##clear"))
+            emu_game_set(first + i, GT_GAMEPAD_TARGET_NONE);
+
+        ImGui::EndDisabled();
+        ImGui::PopID();
+
+        if (clicked)
+        {
+            configured_input = i;
+            ImGui::OpenPopup("Gamepad Key Configuration");
+        }
+    }
+
+    ImGui::Separator();
+
+    if (ImGui::MenuItem("Reset to Defaults"))
+        emu_game_reset_gamepad_keys(pad);
+
+    if (ImGui::IsItemHovered() && emu_game_is_open())
+        ImGui::SetTooltip("Restores the general gamepad bindings for this game.");
+
+    gui_popup_modal_gamepad_key(pad, configured_input);
+}
+
+static void menu_gamepad_keys(int pad)
+{
+    bool keys = emu_game_get(Emu_Game_Setting_GamepadUse1 + pad) == GT_GAMEPAD_USE_KEYS;
+    int mouse = emu_game_get(Emu_Game_Setting_GamepadMouse1 + pad);
+    int first = Emu_Game_Setting_GamepadKeys1 + pad * GT_GAMEPAD_INPUT_COUNT;
+    int changed = first;
+
+    for (int i = 0; i < GT_GAMEPAD_INPUT_COUNT; i++)
+    {
+        if (emu_game_get_source(first + i) == Emu_Game_Source_Change)
+            changed = first + i;
+    }
+
+    ImGui::BeginDisabled(!keys);
+
+    if (gui_begin_game_menu("Key Mapping", changed))
+    {
+        gamepad_key_mapping(pad, mouse);
+        ImGui::EndMenu();
+    }
+
+    if (gui_begin_game_menu("Mouse", Emu_Game_Setting_GamepadMouse1 + pad))
+    {
+        gamepad_choice("Move Mouse With", Emu_Game_Setting_GamepadMouse1 + pad, k_gamepad_mice, GT_GAMEPAD_MOUSE_COUNT);
+        ImGui::PushItemWidth(200.0f);
+        ImGui::BeginDisabled(mouse == GT_GAMEPAD_MOUSE_OFF);
+        gamepad_mouse_slider("##gamepad_speed", Emu_Game_Setting_GamepadSpeed1 + pad, 1, 15, "Speed = %d");
+        ImGui::BeginDisabled(mouse == GT_GAMEPAD_MOUSE_DPAD);
+        gamepad_mouse_slider("##gamepad_zone", Emu_Game_Setting_GamepadZone1 + pad, 0, 50, "Dead Zone = %d%%");
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        ImGui::PopItemWidth();
+
+        if (!emu_is_empty() && !emu_has_pointer())
+            ImGui::TextDisabled("No mouse in FM Towns Ports");
+
+        ImGui::EndMenu();
+    }
+
+    ImGui::EndDisabled();
+}
+
 static void menu_input(void)
 {
     if (ImGui::BeginMenu("Input"))
@@ -2193,7 +2351,13 @@ static void menu_input(void)
                         ImGui::EndMenu();
                     }
 
-                    if (ImGui::BeginMenu("Directional Controls"))
+                    gamepad_choice("Use As", Emu_Game_Setting_GamepadUse1 + i, k_gamepad_uses, GT_GAMEPAD_USE_COUNT);
+                    ImGui::Separator();
+                    menu_gamepad_keys(i);
+                    ImGui::Separator();
+                    bool pad = emu_game_get(Emu_Game_Setting_GamepadUse1 + i) == GT_GAMEPAD_USE_PAD;
+
+                    if (ImGui::BeginMenu("Directional Controls", pad))
                     {
                         ImGui::PushItemWidth(200.0f);
                         ImGui::Combo("##directional", &config_input_gamepad[i].gamepad_directional,
@@ -2202,7 +2366,7 @@ static void menu_input(void)
                         ImGui::EndMenu();
                     }
 
-                    if (ImGui::BeginMenu("Button Configuration"))
+                    if (ImGui::BeginMenu("Button Configuration", pad))
                     {
                         ImGui::TextDisabled("Gamepad %s", gamepad_name);
                         ImGui::Separator();

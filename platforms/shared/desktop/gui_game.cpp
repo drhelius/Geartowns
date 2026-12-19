@@ -103,6 +103,6 @@ void gui_game_forget_item(void)
     }
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Forgets the machine, FM Towns Ports, CD-ROM read speed, Fast Disk Timing\n"
-            "and disks kept for this game. The key map is kept.");
+        ImGui::SetTooltip("Forgets the machine, FM Towns Ports, host gamepad mappings, CD-ROM read speed,\n"
+            "Fast Disk Timing and disks kept for this game. The keyboard map is kept.");
 }

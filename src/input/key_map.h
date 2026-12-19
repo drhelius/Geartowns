@@ -64,6 +64,7 @@ public:
     void Init(GT_Key_Event_Fn callback, void* context);
     void HostKeyPressed(u16 usage);
     void HostKeyReleased(u16 usage);
+    void SetPadKeys(const bool* keys);
     void IgnoreHostKey(u16 usage);
     void DiscardDeferredHostKeys();
     bool IsHostKeyDown(u16 usage) const;
@@ -146,6 +147,7 @@ private:
     GT_Key_Map_Entry m_host_targets[GT_HOST_KEY_COUNT];
     bool m_host_down[GT_HOST_KEY_COUNT];
     bool m_host_deferred[GT_HOST_KEY_COUNT];
+    bool m_pad_down[GT_KEY_COUNT];
     int m_references[GT_KEY_COUNT];
     u32 m_host_chars[GT_HOST_KEY_COUNT][GT_KEY_MAP_LEVELS];
     GT_Key_Map_Char m_layout_targets[GT_HOST_KEY_COUNT][GT_KEY_MAP_LEVELS];

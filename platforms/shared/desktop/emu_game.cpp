@@ -65,8 +65,10 @@ struct Game_State
 };
 
 static const int k_game_max_values = 64;
-static const char* const k_game_setting_keys[Emu_Game_Setting_Count] = { "Model", "CPUSpeed", "RAM", "FPU", "SpeedMode",
-    "MIDICard", "Port1", "Port2", "Port1Keyboard", "Port2Keyboard", "CDROMSpeed", "FastDiskTiming", "MIDIMusic" };
+static const char* const k_game_setting_keys[Emu_Game_Setting_GamepadKeys1] = { "Model", "CPUSpeed", "RAM", "FPU", "SpeedMode",
+    "MIDICard", "Port1", "Port2", "Port1Keyboard", "Port2Keyboard", "CDROMSpeed", "FastDiskTiming", "MIDIMusic",
+    "Gamepad1Use", "Gamepad2Use", "Gamepad1Mouse", "Gamepad2Mouse", "Gamepad1MouseSpeed", "Gamepad2MouseSpeed",
+    "Gamepad1DeadZone", "Gamepad2DeadZone" };
 
 static Game_State game = { };
 static Game_Content playlist = { };
@@ -81,6 +83,7 @@ static bool unavailable_disks[Emu_Game_Disk_Count] = { };
 static bool unavailable_cdrom = false;
 static bool applied = false;
 static int applied_keyboards[GT_MAX_GAMEPADS] = { };
+static int applied_gamepads[GT_MAX_GAMEPADS] = { };
 
 static Game_Content find_content(void);
 static bool is_in_database(const Game_Content& content);
@@ -192,7 +195,38 @@ void emu_game_set(int setting, int value)
             save_changes();
     }
 
-    emu_game_apply();
+    if (setting <= Emu_Game_Setting_GamepadUse2)
+        emu_game_apply();
+}
+
+void emu_game_get_gamepad(int pad, GT_Gamepad_Mapping* mapping)
+{
+    mapping->use = emu_game_get(Emu_Game_Setting_GamepadUse1 + pad);
+    mapping->mouse = emu_game_get(Emu_Game_Setting_GamepadMouse1 + pad);
+    mapping->mouse_speed = emu_game_get(Emu_Game_Setting_GamepadSpeed1 + pad);
+    mapping->dead_zone = emu_game_get(Emu_Game_Setting_GamepadZone1 + pad);
+    int first = Emu_Game_Setting_GamepadKeys1 + pad * GT_GAMEPAD_INPUT_COUNT;
+
+    for (int i = 0; i < GT_GAMEPAD_INPUT_COUNT; i++)
+        mapping->targets[i] = emu_game_get(first + i);
+}
+
+void emu_game_reset_gamepad_keys(int pad)
+{
+    GT_Gamepad_Mapping defaults;
+    GamepadKeys::GetDefaultMapping(&defaults);
+    int first = Emu_Game_Setting_GamepadKeys1 + pad * GT_GAMEPAD_INPUT_COUNT;
+
+    for (int i = 0; i < GT_GAMEPAD_INPUT_COUNT; i++)
+    {
+        if (emu_game_is_open())
+            game.changed[first + i] = false;
+        else
+            config_input_gamepad_keys[pad].targets[i] = defaults.targets[i];
+    }
+
+    if (emu_game_is_open())
+        save_changes();
 }
 
 void emu_game_set_session(int setting, int value)
@@ -220,6 +254,12 @@ int emu_game_get_source(int setting)
 
 bool emu_game_parse(int setting, const char* text, int* value)
 {
+    if (setting >= Emu_Game_Setting_GamepadKeys1)
+    {
+        *value = GamepadKeys::FindTarget(text);
+        return *value >= 0;
+    }
+
     int values[k_game_max_values];
     int count = get_values(setting, values);
 
@@ -248,8 +288,10 @@ void emu_game_apply(void)
     for (int i = 0; i < GT_MAX_GAMEPADS; i++)
     {
         int keyboard = emu_game_get(Emu_Game_Setting_Keyboard1 + i);
-        sync_input = sync_input || (applied && (keyboard != applied_keyboards[i]));
+        int gamepad = emu_game_get(Emu_Game_Setting_GamepadUse1 + i);
+        sync_input = sync_input || (applied && ((keyboard != applied_keyboards[i]) || (gamepad != applied_gamepads[i])));
         applied_keyboards[i] = keyboard;
+        applied_gamepads[i] = gamepad;
     }
 
     applied = true;
@@ -585,6 +627,16 @@ static bool has_section(const std::string& key)
     return file.read(ini) && ini.has(key);
 }
 
+static std::string get_setting_key(int setting)
+{
+    if (setting < Emu_Game_Setting_GamepadKeys1)
+        return k_game_setting_keys[setting];
+
+    int index = setting - Emu_Game_Setting_GamepadKeys1;
+    std::string prefix = "Gamepad" + std::to_string(1 + index / GT_GAMEPAD_INPUT_COUNT);
+    return prefix + k_gamepad_inputs[index % GT_GAMEPAD_INPUT_COUNT].id;
+}
+
 static void load_game(void)
 {
     mINI::INIFile file(get_games_path());
@@ -597,8 +649,10 @@ static void load_game(void)
 
     for (int i = 0; i < Emu_Game_Setting_Count; i++)
     {
-        if (section.has(k_game_setting_keys[i]))
-            game.changed[i] = emu_game_parse(i, section[k_game_setting_keys[i]].c_str(), &game.values[i]);
+        std::string key = get_setting_key(i);
+
+        if (section.has(key))
+            game.changed[i] = emu_game_parse(i, section[key].c_str(), &game.values[i]);
     }
 
     for (int i = 0; i < Emu_Game_Disk_Count; i++)
@@ -628,10 +682,12 @@ static bool save_game(void)
 
     for (int i = 0; i < Emu_Game_Setting_Count; i++)
     {
+        std::string key = get_setting_key(i);
+
         if (game.changed[i])
-            section[k_game_setting_keys[i]] = get_value_text(i, game.values[i]);
+            section[key] = get_value_text(i, game.values[i]);
         else
-            section.remove(k_game_setting_keys[i]);
+            section.remove(key);
     }
 
     for (int i = 0; i < Emu_Game_Disk_Count; i++)
@@ -686,6 +742,12 @@ static void save_changes(void)
 
 static int* get_user_value(int setting)
 {
+    if (setting >= Emu_Game_Setting_GamepadKeys1)
+    {
+        int index = setting - Emu_Game_Setting_GamepadKeys1;
+        return &config_input_gamepad_keys[index / GT_GAMEPAD_INPUT_COUNT].targets[index % GT_GAMEPAD_INPUT_COUNT];
+    }
+
     switch (setting)
     {
         case Emu_Game_Setting_Model:
@@ -710,6 +772,18 @@ static int* get_user_value(int setting)
             return &config_emulator.cdrom_speed;
         case Emu_Game_Setting_MidiMusic:
             return &config_audio.midi_music;
+        case Emu_Game_Setting_GamepadUse1:
+        case Emu_Game_Setting_GamepadUse2:
+            return &config_input_gamepad_keys[setting - Emu_Game_Setting_GamepadUse1].use;
+        case Emu_Game_Setting_GamepadMouse1:
+        case Emu_Game_Setting_GamepadMouse2:
+            return &config_input_gamepad_keys[setting - Emu_Game_Setting_GamepadMouse1].mouse;
+        case Emu_Game_Setting_GamepadSpeed1:
+        case Emu_Game_Setting_GamepadSpeed2:
+            return &config_input_gamepad_keys[setting - Emu_Game_Setting_GamepadSpeed1].mouse_speed;
+        case Emu_Game_Setting_GamepadZone1:
+        case Emu_Game_Setting_GamepadZone2:
+            return &config_input_gamepad_keys[setting - Emu_Game_Setting_GamepadZone1].dead_zone;
         default:
             return NULL;
     }
@@ -779,6 +853,19 @@ static int get_values(int setting, int* values)
         case Emu_Game_Setting_MidiMusic:
             last = GT_MIDI_SYNTH_COUNT;
             break;
+        case Emu_Game_Setting_GamepadMouse1:
+        case Emu_Game_Setting_GamepadMouse2:
+            last = GT_GAMEPAD_MOUSE_COUNT - 1;
+            break;
+        case Emu_Game_Setting_GamepadSpeed1:
+        case Emu_Game_Setting_GamepadSpeed2:
+            first = 1;
+            last = 15;
+            break;
+        case Emu_Game_Setting_GamepadZone1:
+        case Emu_Game_Setting_GamepadZone2:
+            last = 50;
+            break;
         default:
             break;
     }
@@ -791,6 +878,9 @@ static int get_values(int setting, int* values)
 
 static std::string get_value_text(int setting, int value)
 {
+    if (setting >= Emu_Game_Setting_GamepadKeys1)
+        return GamepadKeys::GetTargetName(value);
+
     static const char* const k_ports[] = { "none", "original_gamepad", "marty_gamepad", "six_button_gamepad", "mouse" };
 
     switch (setting)
@@ -816,6 +906,17 @@ static std::string get_value_text(int setting, int value)
             return value <= 0 ? "auto" : std::to_string(1 << (value - 1));
         case Emu_Game_Setting_MidiMusic:
             return value <= 0 ? "auto" : k_midi_synths[value - 1].id;
+        case Emu_Game_Setting_GamepadUse1:
+        case Emu_Game_Setting_GamepadUse2:
+            return k_gamepad_uses[value].id;
+        case Emu_Game_Setting_GamepadMouse1:
+        case Emu_Game_Setting_GamepadMouse2:
+            return k_gamepad_mice[value].id;
+        case Emu_Game_Setting_GamepadSpeed1:
+        case Emu_Game_Setting_GamepadSpeed2:
+        case Emu_Game_Setting_GamepadZone1:
+        case Emu_Game_Setting_GamepadZone2:
+            return std::to_string(value);
         default:
             return value != 0 ? "true" : "false";
     }

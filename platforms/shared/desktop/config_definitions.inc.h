@@ -450,6 +450,35 @@ static inline void process(config_Operation operation)
         CONFIG_INT(section, "GamepadZoom", config_input_gamepad[i].gamepad_zoom, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     }
 
+    for (int i = 0; i < GT_MAX_GAMEPADS; i++)
+    {
+        char section[32];
+        snprintf(section, sizeof(section), "InputGamepad%dKeys", i + 1);
+        GT_Gamepad_Mapping& keys = config_input_gamepad_keys[i];
+        GT_Gamepad_Mapping defaults;
+        GamepadKeys::GetDefaultMapping(&defaults);
+
+        std::string use = k_gamepad_uses[keys.use].id;
+        CONFIG_STRING_NOT_EMPTY(section, "Use", use, k_gamepad_uses[defaults.use].id);
+        int mode = GamepadKeys::FindUse(to_lower_ascii(use).c_str());
+        keys.use = mode >= 0 ? mode : defaults.use;
+
+        std::string mouse = k_gamepad_mice[keys.mouse].id;
+        CONFIG_STRING_NOT_EMPTY(section, "Mouse", mouse, k_gamepad_mice[defaults.mouse].id);
+        int source = GamepadKeys::FindMouse(to_lower_ascii(mouse).c_str());
+        keys.mouse = source >= 0 ? source : defaults.mouse;
+        CONFIG_INT_RANGE(section, "MouseSpeed", keys.mouse_speed, defaults.mouse_speed, 1, 15);
+        CONFIG_INT_RANGE(section, "DeadZone", keys.dead_zone, defaults.dead_zone, 0, 50);
+
+        for (int j = 0; j < GT_GAMEPAD_INPUT_COUNT; j++)
+        {
+            std::string name = GamepadKeys::GetTargetName(keys.targets[j]);
+            CONFIG_STRING_NOT_EMPTY(section, k_gamepad_inputs[j].id, name, GamepadKeys::GetTargetName(defaults.targets[j]));
+            int target = GamepadKeys::FindTarget(to_lower_ascii(name).c_str());
+            keys.targets[j] = target >= 0 ? target : defaults.targets[j];
+        }
+    }
+
     // Gamepad shortcuts
     for (int i = 0; i < GT_MAX_GAMEPADS; i++)
     {

@@ -604,6 +604,9 @@
     <ClCompile Include="..\..\src\input\key_map.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\input\gamepad_keys.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\osd\osd_canvas.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -820,6 +823,7 @@
     <ClInclude Include="..\..\src\input\keyboard_chars.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\input\keyboard_keys.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\input\key_map.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="..\..\src\input\gamepad_keys.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\osd\osd_font.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\osd\osd_canvas.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\osd\key_mapper.h"><Filter>src</Filter></ClInclude>

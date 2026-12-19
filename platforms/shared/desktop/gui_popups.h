@@ -30,6 +30,7 @@
 
 EXTERN void gui_popup_modal_keyboard();
 EXTERN void gui_popup_modal_gamepad(int pad);
+EXTERN void gui_popup_modal_gamepad_key(int pad, int input);
 EXTERN void gui_popup_modal_hotkey();
 EXTERN void gui_popup_modal_about(void);
 EXTERN void gui_popup_modal_load_defaults(void);

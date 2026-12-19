@@ -31,6 +31,7 @@ KeyMap::KeyMap()
     InitPointer(m_context);
     memset(m_layers, 0, sizeof(m_layers));
     memset(m_host_targets, 0, sizeof(m_host_targets));
+    memset(m_pad_down, 0, sizeof(m_pad_down));
     memset(m_host_down, 0, sizeof(m_host_down));
     memset(m_host_deferred, 0, sizeof(m_host_deferred));
     memset(m_references, 0, sizeof(m_references));
@@ -100,6 +101,64 @@ void KeyMap::HostKeyReleased(u16 usage)
         ClearShiftOverride();
 }
 
+void KeyMap::SetPadKeys(const bool* keys)
+{
+    bool down[GT_KEY_COUNT] = { };
+
+    if (!m_blocked && IsValidPointer(keys))
+    {
+        for (int key = GT_KEY_NONE + 1; key < GT_KEY_COUNT; key++)
+        {
+            if (!keys[key])
+                continue;
+
+            int usage = 0;
+
+            for (; usage < GT_HOST_KEY_COUNT; usage++)
+            {
+                const GT_Key_Map_Entry& entry = m_layers[GT_KEY_MAP_BUILT_IN][usage];
+
+                if (entry.set && (entry.count == 1) && (entry.keys[0] == key))
+                    break;
+            }
+
+            if (usage == GT_HOST_KEY_COUNT)
+                down[key] = true;
+            else
+            {
+                const GT_Key_Map_Entry& targets = GetActiveEntry((u16)usage);
+
+                for (int i = 0; i < targets.count; i++)
+                    down[targets.keys[i]] = true;
+            }
+        }
+    }
+
+    for (int key = GT_KEY_NONE + 1; key < GT_KEY_COUNT; key++)
+    {
+        if (m_pad_down[key] && !down[key] && !IsModifier((u8)key))
+            ReleaseKey((u8)key);
+    }
+
+    for (int i = 0; i < k_modifier_key_count; i++)
+    {
+        u8 key = (u8)k_modifier_keys[i];
+
+        if (m_pad_down[key] && !down[key])
+            ReleaseKey(key);
+        else if (!m_pad_down[key] && down[key])
+            PressKey(key);
+    }
+
+    for (int key = GT_KEY_NONE + 1; key < GT_KEY_COUNT; key++)
+    {
+        if (!m_pad_down[key] && down[key] && !IsModifier((u8)key))
+            PressKey((u8)key);
+    }
+
+    memcpy(m_pad_down, down, sizeof(m_pad_down));
+}
+
 void KeyMap::IgnoreHostKey(u16 usage)
 {
     if (!IsHostKey(usage) || m_host_down[usage])
@@ -133,12 +192,14 @@ void KeyMap::ReleaseAll()
 
     m_shift_owner = 0;
     memset(m_host_targets, 0, sizeof(m_host_targets));
+    memset(m_pad_down, 0, sizeof(m_pad_down));
     memset(m_host_down, 0, sizeof(m_host_down));
     memset(m_host_deferred, 0, sizeof(m_host_deferred));
 }
 
 void KeyMap::Suspend()
 {
+    SetPadKeys(NULL);
     DiscardDeferredHostKeys();
 
     for (int usage = 0; usage < GT_HOST_KEY_COUNT; usage++)

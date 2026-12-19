@@ -30,6 +30,7 @@
 
 EXTERN void events_emu(const SDL_Event* event, bool shortcut_consumed);
 EXTERN void events_emu(void);
+EXTERN void events_update_gamepad_keys(bool move_mouse);
 EXTERN void events_sync_input(void);
 EXTERN void events_update_keyboard_layout(void);
 EXTERN void events_release_keyboard(void);

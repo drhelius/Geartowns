@@ -1022,26 +1022,29 @@ void Memory::DebugReadBusBlock(u32 bus_address, u8* data, GT_Debug_Memory_Status
     }
 }
 
-bool Memory::DebugWritePhysicalBlock(u32 physical, const u8* data, u32 size)
+bool Memory::DebugCanWritePhysicalBlock(u32 physical, u32 size) const
 {
-    if (!IsValidPointer(data) || size == 0)
+    if (size == 0 || (u64)physical + size > 0x100000000ULL)
         return false;
 
     for (u32 i = 0; i < size; i++)
     {
-        u64 current = (u64)physical + i;
-
-        if (current > 0xFFFFFFFFULL)
-            return false;
-
-        u32 bus = NormalizePhysicalAddress((u32)current);
-        DebugRegion* region = FindMappedRegion(bus);
+        u32 bus = NormalizePhysicalAddress(physical + i);
+        const DebugRegion* region = FindMappedRegion(bus);
 
         if (!IsValidPointer(region) ||
             (!IsValidPointer(region->write_data) && !IsValidPointer(region->write8)) ||
             (region->info.flags & GT_DEBUG_REGION_WRITABLE) == 0)
             return false;
     }
+
+    return true;
+}
+
+bool Memory::DebugWritePhysicalBlock(u32 physical, const u8* data, u32 size)
+{
+    if (!IsValidPointer(data) || !DebugCanWritePhysicalBlock(physical, size))
+        return false;
 
     for (u32 i = 0; i < size; i++)
     {

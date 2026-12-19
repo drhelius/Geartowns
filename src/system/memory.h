@@ -96,6 +96,7 @@ public:
     bool TryPeekPhysicalBlock(u32 physical, u8* data, u32 size) const;
     void DebugReadPhysicalBlock(u32 physical, u8* data, GT_Debug_Memory_Status* status, u32 size) const;
     void DebugReadBusBlock(u32 bus_address, u8* data, GT_Debug_Memory_Status* status, u32 size) const;
+    bool DebugCanWritePhysicalBlock(u32 physical, u32 size) const;
     bool DebugWritePhysicalBlock(u32 physical, const u8* data, u32 size);
     bool DebugWriteBusBlock(u32 bus_address, const u8* data, u32 size);
     bool DebugTranslatePhysical(u32 physical, GT_Debug_Memory_Translation& translation) const;

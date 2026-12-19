@@ -346,35 +346,49 @@ void DebugMemoryProvider::ReadBlock(const GT_Debug_Memory_Address& address, u8* 
         return;
     }
 
-    if (!IsValidPointer(cpu))
+    if (!IsValidPointer(cpu) || !IsValidPointer(memory))
         return;
 
-    for (u32 i = 0; i < size; i++)
+    for (u32 i = 0; i < size;)
     {
-        u64 current = (u64)address.address + i;
-
-        if (current > 0xFFFFFFFFULL)
+        if ((u64)address.address + i > 0xFFFFFFFFULL)
         {
-            status[i] = GT_DEBUG_MEMORY_UNMAPPED;
+            status[i++] = GT_DEBUG_MEMORY_UNMAPPED;
             continue;
         }
 
-        bool valid = false;
+        GT_Debug_Memory_Address current = address;
+        current.address += i;
+        u32 physical = 0;
+        u32 length = TranslateSpan(current, size - i, physical);
 
-        if (address.space == GT_DEBUG_MEMORY_LINEAR)
-            valid = cpu->TryPeekLinear((u32)current, data[i]);
-        else if (address.space == GT_DEBUG_MEMORY_LOGICAL)
-        {
-            if (address.segment_register >= 0)
-            {
-                valid = cpu->TryPeekLogical((I386_Segment_Register)address.segment_register, (u32)current, data[i]);
-            }
-            else
-                valid = cpu->TryPeekLogical(address.segment, (u32)current, data[i]);
-        }
+        if (length > 0)
+            memory->DebugReadPhysicalBlock(physical, data + i, status + i, length);
 
-        status[i] = valid ? GT_DEBUG_MEMORY_VALID : GT_DEBUG_MEMORY_UNAVAILABLE;
+        i += length > 0 ? length : 1;
     }
+}
+
+u32 DebugMemoryProvider::TranslateSpan(GT_Debug_Memory_Address address, u32 size, u32& physical) const
+{
+    GT_Debug_Memory_Translation translation;
+    if (!Translate(address, translation) || !translation.physical_valid)
+        return 0;
+
+    physical = translation.physical;
+    u32 length = MIN(size, 0x1000U - (physical & 0xFFF));
+
+    if (address.space == GT_DEBUG_MEMORY_LOGICAL && length > 1)
+    {
+        if ((u64)address.address + length > 0x100000000ULL)
+            return 1;
+
+        address.address += length - 1;
+        if (!Translate(address, translation))
+            return 1;
+    }
+
+    return length;
 }
 
 bool DebugMemoryProvider::Translate(const GT_Debug_Memory_Address& address, GT_Debug_Memory_Translation& translation) const
@@ -767,24 +781,40 @@ bool DebugMemoryProvider::WriteBlock(const GT_Debug_Memory_Address& address, con
     if (address.space != GT_DEBUG_MEMORY_LINEAR && address.space != GT_DEBUG_MEMORY_LOGICAL)
         return false;
 
-    std::vector<u32> physical(size);
+    if ((u64)address.address + size > 0x100000000ULL)
+        return false;
 
-    for (u32 i = 0; i < size; i++)
+    struct PhysicalSpan
     {
-        GT_Debug_Memory_Translation translation;
-        GT_Debug_Memory_Address current = address;
-        current.address = address.address + i;
+        u32 address;
+        u32 size;
+    };
 
-        if (!Translate(current, translation) || !translation.physical_valid)
+    std::vector<PhysicalSpan> spans;
+    u32 offset = 0;
+
+    while (offset < size)
+    {
+        GT_Debug_Memory_Address current = address;
+        current.address += offset;
+        PhysicalSpan span;
+        span.size = TranslateSpan(current, size - offset, span.address);
+
+        if (!span.size || !memory->DebugCanWritePhysicalBlock(span.address, span.size))
             return false;
 
-        physical[i] = translation.physical;
+        spans.push_back(span);
+        offset += span.size;
     }
 
-    for (u32 i = 0; i < size; i++)
+    offset = 0;
+    for (size_t i = 0; i < spans.size(); i++)
     {
-        if (!memory->DebugWritePhysicalBlock(physical[i], &data[i], 1))
+        const PhysicalSpan& span = spans[i];
+        if (!memory->DebugWritePhysicalBlock(span.address, data + offset, span.size))
             return false;
+
+        offset += span.size;
     }
 
     return true;

@@ -67,6 +67,7 @@ private:
     bool GetExternalRegion(int index, GT_Debug_Memory_Region& region) const;
     bool HasMediaImageRegion() const;
     bool ReadExternalRegion(int id, u32 offset, u8* data, GT_Debug_Memory_Status* status, u32 size) const;
+    u32 TranslateSpan(GT_Debug_Memory_Address address, u32 size, u32& physical) const;
     bool WriteBlock(const GT_Debug_Memory_Address& address, const u8* data, u32 size);
     bool ApplyTransaction(WriteTransaction& transaction, bool capture_before);
     bool ValidateWritable(const GT_Debug_Memory_Address& address, u32 size) const;

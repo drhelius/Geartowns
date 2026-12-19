@@ -110,7 +110,6 @@ void gui_action_reset(void)
         return;
 
     gui_notify(gui_NotificationInfo, ICON_MD_REFRESH, "Reset");
-    gui_debug_trace_logger_clear();
     emu_resume();
     emu_reset();
 

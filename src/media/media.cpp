@@ -21,6 +21,7 @@
 #include <cctype>
 #include <new>
 #include <string>
+#include <utility>
 #include "media.h"
 #include "media_file.h"
 #include "crc.h"
@@ -50,6 +51,14 @@ void Media::Reset()
 {
     ResetMediaInfo();
     m_cdrom_media->Reset();
+}
+
+void Media::Swap(Media& other)
+{
+    m_cdrom_media->Swap(*other.m_cdrom_media);
+    std::swap(m_media_info, other.m_media_info);
+    std::swap(m_db_entry, other.m_db_entry);
+    std::swap(m_media_data, other.m_media_data);
 }
 
 bool Media::GetStateCRC(u32* crc) const

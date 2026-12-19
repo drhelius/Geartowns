@@ -39,6 +39,7 @@ public:
     ~CdRomMedia();
     void Init();
     void Reset();
+    void Swap(CdRomMedia& other);
     bool IsReady();
     u32 GetCRC();
     bool GetStateCRC(u32* crc) const;

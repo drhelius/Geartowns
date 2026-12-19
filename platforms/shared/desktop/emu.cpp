@@ -70,10 +70,12 @@ enum Loading_State
     Loading_State_Finished
 };
 
-enum Loading_Request_Type
+struct Loading_Request
 {
-    Loading_Request_File = 0,
-    Loading_Request_PhysicalCdRom
+    CdRomMedia cdrom;
+    Media media{ &cdrom };
+    char path[GT_MAX_PATH];
+    bool physical;
 };
 
 static GeartownsCore* geartowns = NULL;
@@ -92,10 +94,7 @@ static bool debug_start_override_paused = false;
 
 static std::atomic<int> loading_state(Loading_State_None);
 static std::thread loading_thread;
-static bool loading_thread_active = false;
-static bool loading_result = false;
-static char loading_file_path[GT_MAX_PATH] = { };
-static Loading_Request_Type loading_request_type = Loading_Request_File;
+static Loading_Request* loading_request = NULL;
 static std::vector<std::string> cdrom_playlist;
 static int cdrom_playlist_index = -1;
 static std::string cdrom_playlist_file;
@@ -106,7 +105,8 @@ static bool boot_device_check = false;
 static std::string key_map_path;
 static std::string global_key_map_path;
 
-static void load_media_thread_func(void);
+static void start_media_loading(const char* path, bool physical);
+static void load_media_thread_func(Loading_Request* request);
 static void reset_mcp_audio(void);
 static void reset_buffers(void);
 static void set_debug_start_state(void);
@@ -236,12 +236,10 @@ bool emu_init(bool host_audio)
 
 void emu_destroy(bool discard_changes)
 {
-    if (loading_thread_active)
-    {
+    if (loading_thread.joinable())
         loading_thread.join();
-        loading_thread_active = false;
-    }
 
+    SafeDelete(loading_request);
     loading_state.store(Loading_State_None);
     emu_stop_vgm_recording();
     emu_stop_video_recording();
@@ -297,6 +295,9 @@ void emu_update(void)
 
     check_boot_device();
     emu_mcp_pump_commands();
+    if (loading_state.load() != Loading_State_None)
+        return;
+
     input_macro_update(Input_Macro_Owner_GUI);
 
 #if defined(GT_ENABLE_PHYSICAL_CDROM)
@@ -504,56 +505,36 @@ void emu_update(void)
 
 void emu_load_media_async(const char* file_path)
 {
-    if (!IsValidPointer(file_path) || file_path[0] == '\0' || loading_state.load() != Loading_State_None)
-    {
-        return;
-    }
-
-    if (loading_thread_active)
-    {
-        loading_thread.join();
-        loading_thread_active = false;
-    }
-
-    gui_debug_trace_logger_reset("media_change");
-    strncpy_fit(loading_file_path, file_path, sizeof(loading_file_path));
-
-    if (geartowns->GetMedia()->IsReady())
-        geartowns->EjectMedia();
-
-    loading_request_type = Loading_Request_File;
-    loading_result = false;
-    loading_state.store(Loading_State_Loading);
-    loading_thread = std::thread(load_media_thread_func);
-    loading_thread_active = true;
+    start_media_loading(file_path, false);
 }
 
 void emu_load_physical_cdrom_async(const char* device_id)
 {
 #if defined(GT_ENABLE_PHYSICAL_CDROM)
-    if (!IsValidPointer(device_id) || device_id[0] == '\0' || loading_state.load() != Loading_State_None)
-    {
-        Debug("Ignoring physical CD-ROM async load request while another media load is active");
-        return;
-    }
-
-    if (loading_thread_active)
-    {
-        loading_thread.join();
-        loading_thread_active = false;
-    }
-
-    gui_debug_trace_logger_reset("media_change");
-    Log("Queueing physical CD-ROM async load: %s", device_id);
-    strncpy_fit(loading_file_path, device_id, sizeof(loading_file_path));
-    loading_request_type = Loading_Request_PhysicalCdRom;
-    loading_result = false;
-    loading_state.store(Loading_State_Loading);
-    loading_thread = std::thread(load_media_thread_func);
-    loading_thread_active = true;
+    start_media_loading(device_id, true);
 #else
     UNUSED(device_id);
 #endif
+}
+
+static void start_media_loading(const char* path, bool physical)
+{
+    if (!IsValidPointer(path) || !path[0] || loading_state.load() != Loading_State_None)
+        return;
+
+    gui_debug_trace_logger_reset("media_change");
+    Media* media = geartowns->GetMedia();
+    loading_request = new Loading_Request();
+    strncpy_fit(loading_request->path, path, sizeof(loading_request->path));
+    loading_request->physical = physical;
+    loading_request->media.SetTempPath(media->GetTempPath());
+    loading_request->media.PreloadCdRom(media->IsPreloadCdRomEnabled());
+
+    if (media->IsReady())
+        geartowns->EjectMedia();
+
+    loading_state.store(Loading_State_Loading);
+    loading_thread = std::thread(load_media_thread_func, loading_request);
 }
 
 bool emu_is_media_loading(void)
@@ -566,25 +547,21 @@ bool emu_finish_media_loading(void)
     if (loading_state.load() != Loading_State_Finished)
         return false;
 
-    if (loading_thread_active)
+    loading_thread.join();
+    bool loaded = loading_request->media.IsReady();
+    if (loaded)
     {
-        loading_thread.join();
-        loading_thread_active = false;
+        geartowns->GetMedia()->Swap(loading_request->media);
+        geartowns->GetCDROM()->NotifyMediaChanged();
+        reset_mcp_audio();
     }
 
+    SafeDelete(loading_request);
     loading_state.store(Loading_State_None);
-    if (loading_result)
-        reset_mcp_audio();
     emu_audio_reset();
     update_savestates_data();
     rewind_reset();
-
-#if defined(GT_ENABLE_PHYSICAL_CDROM)
-    if (!loading_result && (loading_request_type == Loading_Request_PhysicalCdRom))
-        Debug("Physical CD-ROM async load failed: %s", loading_file_path);
-#endif
-
-    return loading_result;
+    return loaded;
 }
 
 void emu_set_gamepad_state(GT_Controllers controller, const GT_GamePad_State& state)
@@ -2215,14 +2192,15 @@ void emu_reset_rewind_timing(void)
     reset_rewind_timing();
 }
 
-static void load_media_thread_func(void)
+static void load_media_thread_func(Loading_Request* request)
 {
+    request->cdrom.Init();
 #if defined(GT_ENABLE_PHYSICAL_CDROM)
-    if (loading_request_type == Loading_Request_PhysicalCdRom)
-        loading_result = geartowns->LoadPhysicalCdRom(loading_file_path);
+    if (request->physical)
+        request->media.LoadPhysicalCdRom(request->path);
     else
 #endif
-        loading_result = geartowns->LoadMedia(loading_file_path);
+        request->media.LoadMedia(request->path);
 
     loading_state.store(Loading_State_Finished);
 }

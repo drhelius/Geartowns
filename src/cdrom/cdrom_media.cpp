@@ -17,6 +17,7 @@
  *
  */
 
+#include <utility>
 #include "cdrom_media.h"
 #include "cdrom_cuebin_image.h"
 #include "cdrom_chd_image.h"
@@ -70,6 +71,18 @@ void CdRomMedia::Reset()
 #if defined(GT_ENABLE_PHYSICAL_CDROM)
     m_physical_image->Reset();
 #endif
+}
+
+void CdRomMedia::Swap(CdRomMedia& other)
+{
+    std::swap(m_current_image, other.m_current_image);
+    std::swap(m_cue_bin_image, other.m_cue_bin_image);
+    std::swap(m_chd_image, other.m_chd_image);
+#if defined(GT_ENABLE_PHYSICAL_CDROM)
+    std::swap(m_physical_image, other.m_physical_image);
+#endif
+    m_media_generation++;
+    other.m_media_generation++;
 }
 
 bool CdRomMedia::LoadFromFile(const char* path, bool preload)

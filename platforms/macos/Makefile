@@ -5,7 +5,8 @@ SOURCES_CXX += $(SRC_DIR)/cdrom/cdrom_physical_image.cpp
 SOURCES_CXX += $(SRC_DIR)/cdrom/cdrom_drive_macos.cpp
 SOURCES_CXX += $(DESKTOP_SRC_DIR)/midi_port_macos.cpp
 SOURCES_MM += macos.mm
-OBJECTS += $(SOURCES_MM:.mm=.o)
+CPPFLAGS += $(ARCHFLAGS)
+LDFLAGS += $(ARCHFLAGS)
 CPPFLAGS += -DGT_ENABLE_PHYSICAL_CDROM
 CPPFLAGS += -DGT_ENABLE_MIDI_PORT
 LDFLAGS += -framework AppKit

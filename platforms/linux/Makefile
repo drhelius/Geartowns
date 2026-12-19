@@ -7,7 +7,9 @@ SOURCES_CXX += $(DESKTOP_SRC_DIR)/midi_port_linux.cpp
 
 CPPFLAGS += -DGT_ENABLE_PHYSICAL_CDROM
 CPPFLAGS += -DGT_ENABLE_MIDI_PORT
-CPPFLAGS += `pkg-config --cflags alsa`
-LDFLAGS += `pkg-config --libs alsa`
+ALSA_CFLAGS := $(shell pkg-config --cflags alsa)
+ALSA_LIBS := $(shell pkg-config --libs alsa)
+CPPFLAGS += $(ALSA_CFLAGS)
+LDFLAGS += $(ALSA_LIBS)
 
 include ../shared/makefiles/Makefile.common

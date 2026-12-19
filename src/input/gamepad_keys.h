@@ -163,6 +163,7 @@ public:
     void Reset();
     void Update(const GT_Host_Gamepad_State& state, const GT_Gamepad_Mapping& mapping, GT_Gamepad_Output& output);
     void MoveMouse(const GT_Host_Gamepad_State& state, const GT_Gamepad_Mapping& mapping, int& x, int& y);
+    static void MoveDpadMouse(int dx, int dy, float max_speed, int& frames, float& x, float& y);
     static void GetDefaultMapping(GT_Gamepad_Mapping* mapping);
     static bool MovesMouse(int mouse, int input);
     static int FindUse(const char* id);

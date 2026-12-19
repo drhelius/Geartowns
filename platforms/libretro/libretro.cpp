@@ -28,6 +28,7 @@
 #include <vector>
 #include "libretro.h"
 #include "geartowns.h"
+#include "input/gamepad_keys.h"
 #include "media/media_file.h"
 #include "audio/midi_synth_host.h"
 #include "media/crc.h"
@@ -61,6 +62,7 @@
 #define PLAYLIST_MAX_SIZE (1024 * 1024)
 #define CONTENT_MAX_SIZE (k_floppy_max_image_size * 4)
 #define INPUT_STATE_SIZE ((sizeof(float) * 2) + (sizeof(u16) * MAX_PADS))
+#define INPUT_STATE_DPAD_MOUSE 0x8000
 
 static retro_environment_t environ_cb;
 static retro_video_refresh_t video_cb;
@@ -75,7 +77,7 @@ static bool libretro_supports_dupe = false;
 static bool libretro_supports_keyboard = false;
 static bool categories_supported = false;
 static bool frameskip_threshold_visible = true;
-static bool analog_mouse_speed_visible = true;
+static bool gamepad_mouse_speed_visible = true;
 
 static char retro_system_directory[4096];
 static char retro_save_directory[4096];
@@ -127,8 +129,9 @@ static int ffwd_message_frames = FFWD_MESSAGE_FRAMES;
 
 static bool allow_up_down = false;
 static int mouse_sensitivity = 5;
-static int analog_mouse = 0;
-static int analog_mouse_speed = 5;
+static int gamepad_mouse = GT_GAMEPAD_MOUSE_OFF;
+static int gamepad_mouse_speed = 5;
+static int dpad_mouse_frames = 0;
 static unsigned requested_device[MAX_PADS] = {
     RETRO_DEVICE_JOYPAD,
     RETRO_DEVICE_JOYPAD
@@ -254,10 +257,11 @@ static void apply_controller_device(unsigned port, unsigned device, bool log_dev
 static void release_controller_input(unsigned port);
 static void poll_input(void);
 static void apply_input(void);
-static void apply_gamepad(int port);
+static u16 poll_gamepad(int port);
+static void apply_gamepad(int port, u16 buttons);
 static u16 filter_opposing(u16 buttons, u16 previous, u16 first, u16 second);
-static void apply_mouse(int port);
-static void poll_analog_mouse(bool& left, bool& right);
+static void apply_mouse(int port, u16 dpad);
+static void poll_gamepad_mouse(u16 dpad, bool& left, bool& right);
 static void apply_key_mapper_pointer(void);
 static u16 usage_from_retro_key(unsigned keycode);
 static void key_map_set_host_chars(void);
@@ -389,7 +393,7 @@ void retro_set_environment(retro_environment_t cb)
     libretro_set_core_options(environ_cb, &categories_supported);
 
     frameskip_threshold_visible = true;
-    analog_mouse_speed_visible = true;
+    gamepad_mouse_speed_visible = true;
     struct retro_core_options_update_display_callback display_callback = { update_core_options_display };
     environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK, &display_callback);
     update_core_options_display();
@@ -506,8 +510,8 @@ void retro_deinit(void)
     ffwd_message_frames = FFWD_MESSAGE_FRAMES;
     allow_up_down = false;
     mouse_sensitivity = 5;
-    analog_mouse = 0;
-    analog_mouse_speed = 5;
+    gamepad_mouse = GT_GAMEPAD_MOUSE_OFF;
+    gamepad_mouse_speed = 5;
     disk_initial_index = 0;
     disk_initial_path.clear();
     floppy_drive = 0;
@@ -1664,9 +1668,9 @@ static void set_input_descriptors(void)
         { 0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT,    "Mouse Right (B)" }
     };
 
-    static const struct retro_input_descriptor k_analog_mouse[] = {
-        { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2, "Analog Mouse Left" },
-        { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2, "Analog Mouse Right" },
+    static const struct retro_input_descriptor k_gamepad_mouse[] = {
+        { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2, "Gamepad Mouse Left" },
+        { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2, "Gamepad Mouse Right" },
         { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, "Analog Mouse X (Left)" },
         { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, "Analog Mouse Y (Left)" },
         { 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Analog Mouse X (Right)" },
@@ -1694,8 +1698,8 @@ static void set_input_descriptors(void)
         count = add_input_descriptors(descriptors, count, port, k_mouse, (int)(sizeof(k_mouse) / sizeof(k_mouse[0])));
 
         if (port == 0)
-            count = add_input_descriptors(descriptors, count, port, k_analog_mouse,
-                (int)(sizeof(k_analog_mouse) / sizeof(k_analog_mouse[0])));
+            count = add_input_descriptors(descriptors, count, port, k_gamepad_mouse,
+                (int)(sizeof(k_gamepad_mouse) / sizeof(k_gamepad_mouse[0])));
     }
 
     memset(&descriptors[count], 0, sizeof(descriptors[count]));
@@ -1719,6 +1723,7 @@ static void clear_input_state(void)
 {
     clear_keyboard_state();
     memset(joypad_previous, 0, sizeof(joypad_previous));
+    dpad_mouse_frames = 0;
     mouse_remainder_x = 0.0f;
     mouse_remainder_y = 0.0f;
 }
@@ -1738,7 +1743,14 @@ static void save_input_state(u8* data)
 {
     memcpy(data, &mouse_remainder_x, sizeof(float));
     memcpy(data + sizeof(float), &mouse_remainder_y, sizeof(float));
-    memcpy(data + (sizeof(float) * 2), joypad_previous, sizeof(joypad_previous));
+
+    u16 previous[MAX_PADS];
+    memcpy(previous, joypad_previous, sizeof(previous));
+
+    if (dpad_mouse_frames > 0)
+        previous[0] = (u16)(INPUT_STATE_DPAD_MOUSE | (dpad_mouse_frames << 4));
+
+    memcpy(data + (sizeof(float) * 2), previous, sizeof(previous));
 }
 
 static void load_input_state(const u8* data)
@@ -1746,6 +1758,15 @@ static void load_input_state(const u8* data)
     memcpy(&mouse_remainder_x, data, sizeof(float));
     memcpy(&mouse_remainder_y, data + sizeof(float), sizeof(float));
     memcpy(joypad_previous, data + (sizeof(float) * 2), sizeof(joypad_previous));
+
+    dpad_mouse_frames = 0;
+    if (joypad_previous[0] & INPUT_STATE_DPAD_MOUSE)
+    {
+        if ((gamepad_mouse == GT_GAMEPAD_MOUSE_DPAD) && (get_mouse_port() >= 0))
+            dpad_mouse_frames = (joypad_previous[0] & ~INPUT_STATE_DPAD_MOUSE) >> 4;
+
+        joypad_previous[0] = 0;
+    }
 
     if (!(fabsf(mouse_remainder_x) < 1.0f))
         mouse_remainder_x = 0.0f;
@@ -1872,6 +1893,7 @@ static void release_controller_input(unsigned port)
     {
         mouse_remainder_x = 0.0f;
         mouse_remainder_y = 0.0f;
+        dpad_mouse_frames = 0;
         core->GetInput()->ClearMouseInput((int)port);
     }
 }
@@ -1901,42 +1923,54 @@ static void apply_input(void)
     }
 
     int mouse_port = get_mouse_port();
+    u16 dpad = 0;
 
     for (int i = 0; i < MAX_PADS; i++)
     {
+        bool joypad = IsJoypadDevice(input_device[i]);
+        bool use_dpad = (i == 0) && (mouse_port >= 0) && (gamepad_mouse == GT_GAMEPAD_MOUSE_DPAD);
+        u16 buttons = (joypad || use_dpad) ? poll_gamepad(i) : 0;
+
+        if (use_dpad)
+        {
+            dpad = buttons & (GT_GAMEPAD_UP | GT_GAMEPAD_DOWN | GT_GAMEPAD_LEFT | GT_GAMEPAD_RIGHT);
+            buttons &= ~dpad;
+        }
+
         if (i == mouse_port)
-            apply_mouse(i);
+            apply_mouse(i, dpad);
         else
-            apply_gamepad(i);
+            apply_gamepad(i, joypad ? buttons : 0);
     }
 }
 
-static void apply_gamepad(int port)
+static u16 poll_gamepad(int port)
 {
-    u16 buttons = 0;
+    int bits = 0;
 
-    if (IsJoypadDevice(input_device[port]))
+    if (libretro_supports_bitmasks)
+        bits = input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+    else
     {
-        int bits = 0;
-
-        if (libretro_supports_bitmasks)
-            bits = input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
-        else
-        {
-            for (int i = 0; i <= RETRO_DEVICE_ID_JOYPAD_R; i++)
-                bits |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, i) ? (1 << i) : 0;
-        }
-
-        const u16* table = input_device[port] == RETRO_DEVICE_TOWNS_6_BUTTON ? k_6_button_joypad_buttons :
-            k_joypad_buttons;
-
         for (int i = 0; i <= RETRO_DEVICE_ID_JOYPAD_R; i++)
-        {
-            if (IS_SET_BIT(bits, i))
-                buttons |= table[i];
-        }
+            bits |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, i) ? (1 << i) : 0;
     }
 
+    const u16* table = input_device[port] == RETRO_DEVICE_TOWNS_6_BUTTON ? k_6_button_joypad_buttons :
+        k_joypad_buttons;
+    u16 buttons = 0;
+
+    for (int i = 0; i <= RETRO_DEVICE_ID_JOYPAD_R; i++)
+    {
+        if (IS_SET_BIT(bits, i))
+            buttons |= table[i];
+    }
+
+    return buttons;
+}
+
+static void apply_gamepad(int port, u16 buttons)
+{
     if (!allow_up_down)
     {
         buttons = filter_opposing(buttons, joypad_previous[port], GT_GAMEPAD_UP, GT_GAMEPAD_DOWN);
@@ -1965,7 +1999,7 @@ static u16 filter_opposing(u16 buttons, u16 previous, u16 first, u16 second)
     return (u16)(buttons & ~(second_held ? first : second));
 }
 
-static void apply_mouse(int port)
+static void apply_mouse(int port, u16 dpad)
 {
     float scale = (float)mouse_sensitivity / 6.0f;
     mouse_remainder_x += (float)input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) * scale;
@@ -1973,8 +2007,8 @@ static void apply_mouse(int port)
     bool left = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) != 0;
     bool right = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) != 0;
 
-    if (analog_mouse > 0)
-        poll_analog_mouse(left, right);
+    if (gamepad_mouse != GT_GAMEPAD_MOUSE_OFF)
+        poll_gamepad_mouse(dpad, left, right);
 
     int delta_x = (int)mouse_remainder_x;
     int delta_y = (int)mouse_remainder_y;
@@ -1993,20 +2027,31 @@ static void apply_mouse(int port)
     core->GetInput()->SetGamePadState(port, state);
 }
 
-static void poll_analog_mouse(bool& left, bool& right)
+static void poll_gamepad_mouse(u16 dpad, bool& left, bool& right)
 {
-    unsigned index = analog_mouse == 1 ? RETRO_DEVICE_INDEX_ANALOG_LEFT : RETRO_DEVICE_INDEX_ANALOG_RIGHT;
-    float x = (float)input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_X) / 32767.0f;
-    float y = (float)input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_Y) / 32767.0f;
-    float magnitude = sqrtf((x * x) + (y * y));
-    const float deadzone = 0.15f;
+    float speed = (float)gamepad_mouse_speed * 1.6f;
 
-    if (magnitude > deadzone)
+    if (gamepad_mouse == GT_GAMEPAD_MOUSE_DPAD)
     {
-        float speed = (float)analog_mouse_speed * 1.6f;
-        float scale = ((MIN(magnitude, 1.0f) - deadzone) / (1.0f - deadzone)) * speed / magnitude;
-        mouse_remainder_x += x * scale;
-        mouse_remainder_y += y * scale;
+        int dx = ((dpad & GT_GAMEPAD_RIGHT) != 0) - ((dpad & GT_GAMEPAD_LEFT) != 0);
+        int dy = ((dpad & GT_GAMEPAD_DOWN) != 0) - ((dpad & GT_GAMEPAD_UP) != 0);
+        GamepadKeys::MoveDpadMouse(dx, dy, speed, dpad_mouse_frames, mouse_remainder_x, mouse_remainder_y);
+    }
+    else
+    {
+        unsigned index = gamepad_mouse == GT_GAMEPAD_MOUSE_LEFT_STICK ? RETRO_DEVICE_INDEX_ANALOG_LEFT :
+            RETRO_DEVICE_INDEX_ANALOG_RIGHT;
+        float x = (float)input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_X) / 32767.0f;
+        float y = (float)input_state_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_Y) / 32767.0f;
+        float magnitude = sqrtf((x * x) + (y * y));
+        const float deadzone = 0.15f;
+
+        if (magnitude > deadzone)
+        {
+            float scale = ((MIN(magnitude, 1.0f) - deadzone) / (1.0f - deadzone)) * speed / magnitude;
+            mouse_remainder_x += x * scale;
+            mouse_remainder_y += y * scale;
+        }
     }
 
     if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2))
@@ -2284,7 +2329,7 @@ static bool update_core_options_display(void)
     bool speed_visible = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value &&
         (strcmp(var.value, "Disabled") != 0);
 
-    if ((threshold_visible == frameskip_threshold_visible) && (speed_visible == analog_mouse_speed_visible))
+    if ((threshold_visible == frameskip_threshold_visible) && (speed_visible == gamepad_mouse_speed_visible))
         return false;
 
     struct retro_core_option_display display = { "geartowns_frameskip_threshold", threshold_visible };
@@ -2295,7 +2340,7 @@ static bool update_core_options_display(void)
     environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
 
     frameskip_threshold_visible = threshold_visible;
-    analog_mouse_speed_visible = speed_visible;
+    gamepad_mouse_speed_visible = speed_visible;
     return true;
 }
 
@@ -2377,7 +2422,17 @@ static void check_variables(void)
 
     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
     {
-        analog_mouse = strcmp(var.value, "Left stick") == 0 ? 1 : strcmp(var.value, "Right stick") == 0 ? 2 : 0;
+        if (strcmp(var.value, "Left stick") == 0)
+            gamepad_mouse = GT_GAMEPAD_MOUSE_LEFT_STICK;
+        else if (strcmp(var.value, "Right stick") == 0)
+            gamepad_mouse = GT_GAMEPAD_MOUSE_RIGHT_STICK;
+        else if (strcmp(var.value, "D-Pad") == 0)
+            gamepad_mouse = GT_GAMEPAD_MOUSE_DPAD;
+        else
+            gamepad_mouse = GT_GAMEPAD_MOUSE_OFF;
+
+        if (gamepad_mouse != GT_GAMEPAD_MOUSE_DPAD)
+            dpad_mouse_frames = 0;
     }
 
     var.key = "geartowns_analog_mouse_speed";
@@ -2385,7 +2440,7 @@ static void check_variables(void)
 
     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
     {
-        analog_mouse_speed = CLAMP(atoi(var.value), 1, 10);
+        gamepad_mouse_speed = CLAMP(atoi(var.value), 1, 10);
     }
 
     var.key = "geartowns_fm_volume";

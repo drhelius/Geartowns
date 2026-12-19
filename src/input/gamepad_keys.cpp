@@ -205,16 +205,7 @@ void GamepadKeys::MoveMouse(const GT_Host_Gamepad_State& state, const GT_Gamepad
         int dx = ((state.buttons >> GT_GAMEPAD_INPUT_DPAD_RIGHT) & 1) - ((state.buttons >> GT_GAMEPAD_INPUT_DPAD_LEFT) & 1);
         int dy = ((state.buttons >> GT_GAMEPAD_INPUT_DPAD_DOWN) & 1) - ((state.buttons >> GT_GAMEPAD_INPUT_DPAD_UP) & 1);
 
-        if ((dx != 0) || (dy != 0))
-        {
-            m_dpad_frames = MIN(m_dpad_frames + 1, k_gamepad_keys_dpad_ramp);
-            float ramp = (float)m_dpad_frames / (float)k_gamepad_keys_dpad_ramp;
-            float speed = max_speed * (0.1f + (0.9f * ramp)) * (((dx != 0) && (dy != 0)) ? 0.7071f : 1.0f);
-            x = (float)dx * speed;
-            y = (float)dy * speed;
-        }
-        else
-            m_dpad_frames = 0;
+        MoveDpadMouse(dx, dy, max_speed, m_dpad_frames, x, y);
     }
     else
     {
@@ -228,4 +219,19 @@ void GamepadKeys::MoveMouse(const GT_Host_Gamepad_State& state, const GT_Gamepad
     dy_out = (int)m_remainder[1];
     m_remainder[0] -= (float)dx_out;
     m_remainder[1] -= (float)dy_out;
+}
+
+void GamepadKeys::MoveDpadMouse(int dx, int dy, float max_speed, int& frames, float& x, float& y)
+{
+    if ((dx == 0) && (dy == 0))
+    {
+        frames = 0;
+        return;
+    }
+
+    frames = MIN(frames + 1, k_gamepad_keys_dpad_ramp);
+    float ramp = (float)frames / (float)k_gamepad_keys_dpad_ramp;
+    float speed = max_speed * (0.1f + (0.9f * ramp)) * (((dx != 0) && (dy != 0)) ? 0.7071f : 1.0f);
+    x += (float)dx * speed;
+    y += (float)dy * speed;
 }

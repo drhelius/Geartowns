@@ -280,24 +280,25 @@ struct retro_core_option_v2_definition option_defs_us[] = {
     },
     {
         "geartowns_analog_mouse",
-        "Analog Stick Mouse",
+        "Gamepad Mouse",
         NULL,
-        "Move the FM Towns mouse with an analog stick of the first controller, L2 and R2 are the mouse buttons. A controller port must be set to Mouse.",
+        "Move the FM Towns mouse with the first controller. L2 and R2 are the mouse buttons. D-Pad takes over the gamepad directions. A controller port must be set to Mouse.",
         NULL,
         "input",
         {
             { "Disabled",    NULL },
             { "Left stick",  NULL },
             { "Right stick", NULL },
+            { "D-Pad",       NULL },
             { NULL, NULL },
         },
         "Disabled"
     },
     {
         "geartowns_analog_mouse_speed",
-        "Analog Mouse Speed",
+        "Gamepad Mouse Speed",
         NULL,
-        "Adjust how fast the analog stick moves the FM Towns mouse.",
+        "Adjust how fast the stick or D-pad moves the FM Towns mouse.",
         NULL,
         "input",
         {

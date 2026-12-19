@@ -31,6 +31,9 @@
 
 extern bool g_mcp_stdio_mode;
 
+static const char* const k_mcp_key_mapper_error = "Guest frames cannot advance while the key mapper is open. "
+    "Use close_key_mapper first.";
+
 enum McpTransportMode
 {
     MCP_TRANSPORT_STDIO,
@@ -102,6 +105,7 @@ struct McpStepFramesState
     bool active;
     json request_id;
     int frames;
+    bool restore_pause;
     u64 start_frame;
     u64 breakpoint_stops;
     u32 generation;
@@ -366,6 +370,27 @@ public:
                 i++;
         }
 
+        if (emu_key_mapper_is_open() && (m_input_macro.active || m_controller_macro.active || m_mouse_macro.active ||
+            (m_step_frames.active && !emu_is_debug_idle())))
+        {
+            if (emu_debug_command == Debug_Command_StepFrame)
+                emu_debug_break();
+
+            if (m_input_macro.active)
+                finish_input_macro_error(k_mcp_key_mapper_error);
+            else if (m_controller_macro.active)
+                finish_controller_macro_error(k_mcp_key_mapper_error);
+            else if (m_mouse_macro.active)
+                finish_mouse_macro_error(k_mcp_key_mapper_error);
+            else
+            {
+                DebugResponse* response = macro_error_response(m_step_frames.request_id, k_mcp_key_mapper_error);
+                push_macro_response(response, m_step_frames.restore_pause);
+                reset_step_frames();
+            }
+            return;
+        }
+
         if (m_input_macro.active)
         {
             pump_input_macro();
@@ -443,6 +468,18 @@ public:
 
                 SafeDelete(command);
                 break;
+            }
+
+            if (emu_key_mapper_is_open() && (tool == "debug_step_frame" || tool == "keyboard_type" ||
+                tool == "controller_macro" || tool == "mouse_move" || tool == "mouse_click"))
+            {
+                DebugResponse* response = new DebugResponse();
+                response->requestId = command->requestId;
+                response->result = {{"error", k_mcp_key_mapper_error}};
+                UpdateResponseError(response);
+                m_response_queue.Push(response);
+                SafeDelete(command);
+                continue;
             }
 
             if (tool == "keyboard_type")
@@ -808,7 +845,7 @@ private:
         m_input_macro.request_id = request_id;
         m_input_macro.command_count = input_macro_type_text(text.c_str(), frames, Input_Macro_Owner_MCP);
         m_input_macro.frames_waited = m_input_macro.command_count * frames * 2;
-        m_input_macro.restore_pause = emu_is_paused() && !emu_is_debug_idle();
+        m_input_macro.restore_pause = emu_is_paused();
         m_input_macro.breakpoint_stops = emu_debug_breakpoint_stops;
         m_input_macro.active = true;
 
@@ -1079,7 +1116,7 @@ private:
         McpControllerMacroState& macro = m_controller_macro;
         macro.request_id = request_id;
         macro.command_count = (int)commands.size();
-        macro.restore_pause = emu_is_paused() && !emu_is_debug_idle();
+        macro.restore_pause = emu_is_paused();
         macro.breakpoint_stops = emu_debug_breakpoint_stops;
         macro.generation = emu_machine_generation;
         macro.active = true;
@@ -1414,7 +1451,7 @@ private:
         macro.release_frames = arguments.value("release_frames", k_mcp_mouse_button_frames);
         macro.frame = emu_frame_counter;
         macro.start_frame = emu_frame_counter;
-        macro.restore_pause = emu_is_paused() && !emu_is_debug_idle();
+        macro.restore_pause = emu_is_paused();
         macro.breakpoint_stops = emu_debug_breakpoint_stops;
         macro.generation = emu_machine_generation;
         macro.active = true;
@@ -1887,7 +1924,7 @@ private:
         bool restore_pause = macro.restore_pause;
         m_reported_breakpoint_stops = emu_debug_breakpoint_stops;
 
-        if (macro.click && (macro.button_steps > 1) && (macro.button_step > 0))
+        if (macro.click && macro.button_press_first && (macro.button_step & 1))
             m_debug_adapter->SetMouseButton(macro.player, macro.button_mask, false);
 
         if (macro.player > 0)
@@ -1912,6 +1949,7 @@ private:
         m_step_frames.active = false;
         m_step_frames.request_id = json();
         m_step_frames.frames = 0;
+        m_step_frames.restore_pause = false;
         m_step_frames.start_frame = 0;
         m_step_frames.breakpoint_stops = 0;
         m_step_frames.generation = 0;
@@ -1941,6 +1979,7 @@ private:
         reset_step_frames();
         m_step_frames.request_id = request_id;
         m_step_frames.frames = frames;
+        m_step_frames.restore_pause = emu_is_paused();
         m_step_frames.start_frame = emu_frame_counter;
         m_step_frames.breakpoint_stops = emu_debug_breakpoint_stops;
         m_step_frames.generation = emu_machine_generation;

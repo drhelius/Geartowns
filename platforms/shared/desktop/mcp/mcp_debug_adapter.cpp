@@ -6602,7 +6602,10 @@ json DebugAdapter::HostKey(const std::string& key, const std::string& action)
     else if (action == "press_and_release")
     {
         emu_host_key_pressed(usage);
-        delayed_release = true;
+        if (mapper_open)
+            emu_host_key_released(usage);
+        else
+            delayed_release = true;
     }
     else
         return {{"error", "Invalid action"}};

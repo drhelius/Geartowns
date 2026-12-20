@@ -36,6 +36,7 @@
 #include "gui_debug.h"
 #include "gui_debug_constants.h"
 #include "gui_debug_i386.h"
+#include "gui_debug_memory.h"
 #include "gui_debug_i386_tables.h"
 #include "../gui_colors.h"
 #include "gui_debug_widgets.h"
@@ -84,8 +85,18 @@ static bool add_bookmark_open = false;
 static bool selected_address_valid = false;
 static u32 selected_address = 0;
 
-static bool goto_address_requested = false;
+enum GotoRequest
+{
+    GotoNone,
+    GotoAddress,
+    GotoSymbol,
+    GotoDecodeSymbol
+};
+
+static GotoRequest goto_request = GotoNone;
 static u32 goto_address_target = 0;
+static bool reveal_disassembler = false;
+static char symbol_message[128] = "";
 
 static bool goto_back_requested = false;
 static float goto_back = 0.0f;
@@ -159,8 +170,10 @@ void gui_debug_disassembler_destroy(void)
 void gui_debug_disassembler_reset(void)
 {
     selected_address_valid = false;
-    goto_address_requested = false;
+    goto_request = GotoNone;
     goto_back_requested = false;
+    reveal_disassembler = false;
+    symbol_message[0] = 0;
     decode_ahead_valid = false;
     lines_valid = false;
     symbol_rows_valid = false;
@@ -445,6 +458,8 @@ void gui_debug_runto_address(u32 address)
 
 void gui_debug_go_back(void)
 {
+    goto_request = GotoNone;
+    symbol_message[0] = 0;
     goto_back_requested = true;
 }
 
@@ -519,7 +534,21 @@ void gui_debug_window_disassembler(void)
 
     char title[64];
     snprintf(title, sizeof(title), "%s Disassembler###i386_disassembler", gui_debug_i386_cpu_name());
-    ImGui::Begin(title, &config_debug.show_disassembler, ImGuiWindowFlags_MenuBar);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_MenuBar;
+    bool keep_symbols_focus = reveal_disassembler && symbol_message[0];
+    if (reveal_disassembler)
+    {
+        reveal_disassembler = false;
+        ImGui::SetNextWindowCollapsed(false);
+        if (keep_symbols_focus)
+            flags |= ImGuiWindowFlags_NoFocusOnAppearing;
+        else
+            ImGui::SetNextWindowFocus();
+    }
+
+    ImGui::Begin(title, &config_debug.show_disassembler, flags);
+    if (keep_symbols_focus)
+        ImGui::SetWindowFocus("Symbols");
 
     disassembler_menu();
 
@@ -529,6 +558,8 @@ void gui_debug_window_disassembler(void)
     if (ImGui::CollapsingHeader("Breakpoints"))
         draw_breakpoints_content();
 
+    if (symbol_message[0])
+        ImGui::TextWrapped("%s", symbol_message);
     draw_disassembly();
     add_bookmark_popup();
     add_symbol_popup();
@@ -1274,7 +1305,7 @@ static void prepare_drawable_lines(void)
         decode_ahead_count = config_debug.dis_look_ahead_count;
     }
 
-    if (goto_address_requested && !IsValidPointer(find_covering_record(goto_address_target)))
+    if (goto_request == GotoAddress && !IsValidPointer(find_covering_record(goto_address_target)))
     {
         u32 eip = goto_address_target - state.segment[I386_SEGMENT_CS].base;
 
@@ -1288,7 +1319,7 @@ static void prepare_drawable_lines(void)
     bool changed = !lines_valid || (lines_symbols_version != user_symbols_version) ||
         (lines_show_symbols != config_debug.dis_show_symbols) ||
         (lines_show_auto_symbols != config_debug.dis_show_auto_symbols);
-    bool immediate = changed || emu_is_debug_idle() || emu_is_paused() || goto_address_requested || emu_debug_pc_changed;
+    bool immediate = changed || emu_is_debug_idle() || emu_is_paused() || goto_request != GotoNone || emu_debug_pc_changed;
     bool due = immediate || ((now - lines_time) >= k_lines_refresh_seconds);
 
     if (changed || next_line_address != 0 || (due && lines_generation != cpu->GetDisassemblerGeneration()))
@@ -1364,7 +1395,13 @@ static void prepare_drawable_lines(void)
     goto_position = -1;
     goto_missing = false;
 
-    if (goto_address_requested && count > 0)
+    if (goto_request == GotoSymbol || goto_request == GotoDecodeSymbol)
+    {
+        int position = find_line(goto_address_target);
+        if (position < count && disassembler_lines[position].linear == goto_address_target)
+            goto_position = position;
+    }
+    else if (goto_request == GotoAddress && count > 0)
     {
         const I386_Disassembler_Record* target = find_covering_record(goto_address_target);
 
@@ -1443,6 +1480,97 @@ static void set_breakpoint_enabled(u32 address, bool enabled)
     }
 }
 
+static bool resolve_symbol_address(u32 address, bool decode)
+{
+    I386* cpu = emu_get_core()->GetI386();
+    const I386_Disassembler_Record* record = cpu->GetDisassemblerRecord(address);
+    const I386_State& state = *cpu->GetState();
+    I386_Segment code = state.segments[I386_SEGMENT_CS];
+    u16 selector = code.selector;
+    u32 eip = address - code.base;
+
+    if (record && (record->size > 0 || record->auto_symbol[0]))
+    {
+        selector = record->cs;
+        eip = record->eip;
+    }
+
+    const char* name = gui_debug_get_user_symbol(address);
+    if (name)
+    {
+        for (size_t i = 0; i < logical_symbols.size(); i++)
+        {
+            const LogicalSymbol& symbol = logical_symbols[i];
+            if (symbol.resolved && symbol.linear == address && symbol.name == name)
+            {
+                selector = symbol.selector;
+                eip = symbol.offset;
+                break;
+            }
+        }
+    }
+
+    if (selector != code.selector || code.base + eip != address)
+    {
+        char error[128];
+        if (!gui_debug_i386_load_segment(state, I386_SEGMENT_CS, selector, code, error, sizeof(error)))
+            return false;
+        if (state.execution_mode != I386_MODE_PROTECTED)
+            code.attributes &= ~I386_SEGMENT_DEFAULT_32;
+    }
+
+    if (code.base + eip != address || eip > code.limit ||
+        (state.execution_mode == I386_MODE_PROTECTED && !(code.attributes & I386_SEGMENT_EXECUTABLE)))
+        return false;
+
+    if (record && record->name[0] && record->eip == eip && cpu->IsDisassemblerRecordCurrent(*record, code))
+        return true;
+    if (!decode)
+        return false;
+
+    I386_Disassembler_Record preview;
+    if (!cpu->DisassemblePassive(code, eip, preview) || preview.size <= 0 ||
+        (u64)address + preview.size > 0x100000000ULL)
+        return false;
+
+    const std::map<u32, I386_Disassembler_Record>& records = cpu->GetDisassemblerRecords();
+    u32 first = address >= GT_I386_MAX_INSTRUCTION_LENGTH ? address - GT_I386_MAX_INSTRUCTION_LENGTH + 1 : 0;
+    std::map<u32, I386_Disassembler_Record>::const_iterator other = records.lower_bound(first);
+    for (; other != records.end() && (u64)other->first < (u64)address + preview.size; other++)
+    {
+        if (other->first != address && other->second.size > 0 && (u64)other->first + other->second.size > address &&
+            other->second.name[0] && !is_record_stale(cpu, &other->second))
+            return false;
+    }
+
+    return IsValidPointer(cpu->Disassemble(code, eip));
+}
+
+static void show_missing_symbol(u32 address)
+{
+    snprintf(symbol_message, sizeof(symbol_message),
+        "No instruction at %08X. Double-click to decode while stopped or right-click to view memory.", address);
+}
+
+static void request_symbol_address(u32 address, bool decode)
+{
+    config_debug.show_disassembler = true;
+    reveal_disassembler = true;
+    goto_back_requested = false;
+    goto_address_target = address;
+    symbol_message[0] = 0;
+    goto_request = decode ? GotoDecodeSymbol : GotoSymbol;
+
+    if (!decode && !resolve_symbol_address(address, false))
+    {
+        goto_request = GotoNone;
+        if (emu_debug_pc_changed)
+            decode_ahead_valid = false;
+        emu_debug_pc_changed = false;
+        show_missing_symbol(address);
+    }
+}
+
 static void draw_disassembly(void)
 {
     bool light_theme = config_emulator.theme == config_Theme_Light;
@@ -1459,21 +1587,49 @@ static void draw_disassembly(void)
         I386* cpu = emu_get_core()->GetI386();
         u32 pc = cpu->GetCurrentLinearPC();
 
+        bool symbol_request = goto_request == GotoSymbol || goto_request == GotoDecodeSymbol;
+        if (symbol_request)
+        {
+            bool stopped = emu_is_debug_idle() || emu_is_paused();
+            if (!resolve_symbol_address(goto_address_target, goto_request == GotoDecodeSymbol && stopped))
+            {
+                if (goto_request == GotoSymbol)
+                    show_missing_symbol(goto_address_target);
+                else if (!stopped)
+                    snprintf(symbol_message, sizeof(symbol_message), "Stop execution to decode %08X.", goto_address_target);
+                else
+                    snprintf(symbol_message, sizeof(symbol_message),
+                        "Cannot decode %08X. Check the code segment, mapping and instruction boundaries.", goto_address_target);
+                goto_request = GotoNone;
+            }
+        }
+
         prepare_drawable_lines();
 
-        if (emu_debug_pc_changed)
+        if (emu_debug_pc_changed && !symbol_request)
         {
-            emu_debug_pc_changed = false;
+            symbol_message[0] = 0;
 
             float offset = ImGui::GetWindowHeight() / 2.0f - ImGui::GetTextLineHeightWithSpacing();
             ImGui::SetScrollY(pc_position * ImGui::GetTextLineHeightWithSpacing() - offset);
         }
 
-        if (goto_address_requested)
+        emu_debug_pc_changed = false;
+        if (goto_request != GotoNone)
         {
-            goto_address_requested = false;
+            goto_request = GotoNone;
 
-            if (goto_missing || goto_position < 0)
+            if (symbol_request)
+            {
+                if (goto_position >= 0)
+                {
+                    selected_address = goto_address_target;
+                    selected_address_valid = true;
+                }
+                else
+                    show_missing_symbol(goto_address_target);
+            }
+            else if (goto_missing || goto_position < 0)
             {
                 char detail[64];
                 snprintf(detail, sizeof(detail), "Nothing decoded at %08X yet", goto_address_target);
@@ -2188,14 +2344,30 @@ void gui_debug_window_symbols(void)
 
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::PushID(row);
+                ImGui::PushID((int)symbol.address);
 
-                if (ImGui::Selectable("##symbol", false, ImGuiSelectableFlags_SpanAllColumns))
-                    request_goto_address(symbol.address);
-
-                if (symbol.user && ImGui::BeginPopupContextItem())
+                if (ImGui::Selectable("##symbol", false,
+                    ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
                 {
-                    if (ImGui::MenuItem("Remove Symbol"))
+                    bool double_click = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+                    bool already_revealed = selected_address_valid && selected_address == symbol.address &&
+                        goto_address_target == symbol.address && !symbol_message[0];
+                    if (!double_click || !already_revealed)
+                        request_symbol_address(symbol.address, double_click);
+                }
+                if (symbol_message[0] && goto_address_target == symbol.address && ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s", symbol_message);
+
+                if (ImGui::BeginPopupContextItem())
+                {
+                    if (ImGui::MenuItem("Show in Disassembler"))
+                        request_symbol_address(symbol.address, true);
+                    if (ImGui::MenuItem("Show in Memory Workspace"))
+                    {
+                        symbol_message[0] = 0;
+                        gui_debug_memory_goto(GT_DEBUG_MEMORY_LINEAR, symbol.address);
+                    }
+                    if (symbol.user && ImGui::MenuItem("Remove Symbol"))
                     {
                         remove_user = symbol.address;
                         remove_user_requested = true;
@@ -2541,7 +2713,8 @@ static void add_bookmark_popup(void)
 static void request_goto_address(u32 address)
 {
     goto_address_target = address;
-    goto_address_requested = true;
+    symbol_message[0] = 0;
+    goto_request = GotoAddress;
 }
 
 static void add_symbol_popup(void)

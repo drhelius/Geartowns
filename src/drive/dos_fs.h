@@ -36,6 +36,7 @@ const u16 k_dos_default_date = (45 << 9) | (4 << 5) | 5;
 const u16 k_dos_default_time = 12 << 11;
 const char k_dos_name_characters[] = "$%'-_@~`!(){}^#&";
 const DosFs_Name_Policy k_dos_fat_names = { k_dos_name_characters, '~', false, false };
+const DosFs_Name_Policy k_dos_iso_names = { "_", '_', true, true };
 
 std::string dos_fs_entry_name(const u8* short_name);
 bool dos_fs_is_character(char c, const char* characters);

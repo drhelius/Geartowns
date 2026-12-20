@@ -116,7 +116,8 @@ public:
     virtual void Init() override;
     virtual void Reset() override;
     virtual bool LoadFromFile(const char* path, bool preload) override;
-    bool LoadFromIsoFile(const char* path, bool preload);
+    bool LoadFromIsoFile(const char* path, bool preload, GT_CdRomCueFileResolver resolver = NULL,
+        void* resolver_user_data = NULL);
     virtual bool ReadSector(u32 lba, u8* buffer) override;
     virtual bool ReadRawSector2352(u32 lba, u8* buffer) override;
     virtual bool ReadSamples(u32 lba, u32 offset, s16* buffer, u32 count) override;

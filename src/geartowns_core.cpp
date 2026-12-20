@@ -2229,7 +2229,9 @@ std::string GeartownsCore::GetSaveStatePath(const char* path, int index)
         append_path_component(full_path, m_media->GetFileName());
     }
 
-    if (path_has_extension(full_path))
+    if (m_media->GetMediaInfo().folder)
+        full_path += ".state";
+    else if (path_has_extension(full_path))
         full_path = path_strip_extension(full_path) + ".state";
 
     return index < 0 ? full_path : full_path + int_to_string(index);

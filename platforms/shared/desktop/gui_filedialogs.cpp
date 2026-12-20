@@ -47,6 +47,7 @@ enum FileDialogID
 {
     FileDialog_None = 0,
     FileDialog_OpenMedia,
+    FileDialog_OpenMediaFolder,
     FileDialog_LoadState,
     FileDialog_SaveState,
     FileDialog_ChooseSavestatePath,
@@ -128,6 +129,12 @@ void gui_file_dialog_open_rom(void)
         { "CD-ROM Images", "cue;chd;iso;zip;m3u" }
     };
     show_open_file_dialog(FileDialog_OpenMedia, filters, 1);
+}
+
+void gui_file_dialog_insert_cdrom_folder(void)
+{
+    if (begin_dialog())
+        show_open_folder_dialog(FileDialog_OpenMediaFolder);
 }
 
 void gui_file_dialog_choose_screenshot_path(void)
@@ -527,6 +534,7 @@ static std::string* get_dialog_folder(FileDialogID id)
     switch (id)
     {
         case FileDialog_OpenMedia:
+        case FileDialog_OpenMediaFolder:
             return &config_file_dialogs.rom;
         case FileDialog_LoadState:
         case FileDialog_SaveState:
@@ -706,6 +714,7 @@ static void process_dialog_result(FileDialogID id, const char* path, const std::
     switch (id)
     {
         case FileDialog_OpenMedia:
+        case FileDialog_OpenMediaFolder:
             gui_load_rom(path);
             break;
         case FileDialog_ChooseScreenshotPath:

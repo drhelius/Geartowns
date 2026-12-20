@@ -1343,11 +1343,12 @@ json McpServer::BuildToolList()
         "(image, size, write protect, unwritten blocks) and the IC memory card.", k_mcp_tool_read, empty_schema()));
 
     tools.push_back(make_tool("list_recent_media", "List Recent Media",
-        "List recent CD images with file_path values for load_media, recent floppies, hard disks and IC "
+        "List recent CD images and folders with file_path values for load_media, recent floppies, hard disks and IC "
         "memory cards.", k_mcp_tool_read, empty_schema()));
 
     tools.push_back(make_tool("load_media", "Load Media",
-        "Load FM Towns media from a local file; a hard disk image (.hdd, .h0-.h6, .hdm over 8 MB, hard disk .chd) attaches to its "
+        "Load FM Towns media from a local path. A folder goes in the CD-ROM drive as a read-only data disc. "
+        "A hard disk image (.hdd, .h0-.h6, .hdm over 8 MB, hard disk .chd) attaches to its "
         "ID or the first free one and an IC memory card (.icm) goes in the slot, both powering on an empty machine.",
         k_mcp_tool_destructive_world,
         {

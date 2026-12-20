@@ -95,6 +95,7 @@ static bool debug_start_override_paused = false;
 static std::atomic<int> loading_state(Loading_State_None);
 static std::thread loading_thread;
 static Loading_Request* loading_request = NULL;
+static std::string loading_error;
 static std::vector<std::string> cdrom_playlist;
 static int cdrom_playlist_index = -1;
 static std::string cdrom_playlist_file;
@@ -526,6 +527,7 @@ static void start_media_loading(const char* path, bool physical)
 
     gui_debug_trace_logger_reset("media_change");
     Media* media = geartowns->GetMedia();
+    loading_error.clear();
     loading_request = new Loading_Request();
     strncpy_fit(loading_request->path, path, sizeof(loading_request->path));
     loading_request->physical = physical;
@@ -544,6 +546,11 @@ bool emu_is_media_loading(void)
     return loading_state.load() == Loading_State_Loading;
 }
 
+const char* emu_get_media_load_error(void)
+{
+    return loading_error.c_str();
+}
+
 bool emu_finish_media_loading(void)
 {
     if (loading_state.load() != Loading_State_Finished)
@@ -557,6 +564,8 @@ bool emu_finish_media_loading(void)
         geartowns->GetCDROM()->NotifyMediaChanged();
         reset_mcp_audio();
     }
+    else
+        loading_error = loading_request->cdrom.GetFolderError();
 
     SafeDelete(loading_request);
     loading_state.store(Loading_State_None);
@@ -835,7 +844,9 @@ bool emu_cdrom_playlist_load(const char* path, bool* floppies)
         if (entries[i].save_disk)
             continue;
 
-        if (ends_with_no_case(entry, ".m3u") || emu_floppy_is_image(entry))
+        if (MediaFile::IsDirectory(entry))
+            cdrom_playlist.push_back(trim_trailing_separators(entry));
+        else if (ends_with_no_case(entry, ".m3u") || emu_floppy_is_image(entry))
             others = true;
         else
             cdrom_playlist.push_back(entries[i].path);
@@ -898,12 +909,7 @@ const char* emu_cdrom_playlist_get_name(int index)
     if (!IsValidPointer(path))
         return NULL;
 
-    const char* name = path + strlen(path);
-
-    while ((name > path) && (name[-1] != '/') && (name[-1] != '\\'))
-        name--;
-
-    return name;
+    return get_filename(path);
 }
 
 bool emu_eject_media(void)

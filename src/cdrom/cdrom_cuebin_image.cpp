@@ -160,7 +160,8 @@ bool CdRomCueBinImage::LoadFromFile(const char* path, bool preload)
 }
 
 // An ISO is a single Mode 1 track of 2048 byte sectors, described with an in-memory CUE sheet
-bool CdRomCueBinImage::LoadFromIsoFile(const char* path, bool preload)
+bool CdRomCueBinImage::LoadFromIsoFile(const char* path, bool preload, GT_CdRomCueFileResolver resolver,
+    void* resolver_user_data)
 {
     Log("Loading ISO from %s...", path);
 
@@ -174,10 +175,11 @@ bool CdRomCueBinImage::LoadFromIsoFile(const char* path, bool preload)
     GatherPaths(path);
 
     std::string cue = "FILE \"";
-    cue += m_file_name;
+    cue += resolver ? "folder.iso" : m_file_name;
     cue += "\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00\n";
 
-    return LoadFromCueData(path, (const u8*)cue.c_str(), cue.size(), preload, ResolveNormalFile, this);
+    return LoadFromCueData(path, (const u8*)cue.c_str(), cue.size(), preload,
+        resolver ? resolver : ResolveNormalFile, resolver ? resolver_user_data : this);
 }
 
 bool CdRomCueBinImage::LoadFromCueData(const char* source_path, const u8* cue_data,
@@ -207,6 +209,8 @@ bool CdRomCueBinImage::LoadFromCueData(const char* source_path, const u8* cue_da
     }
 
     m_ready = ParseCueFile(text);
+    m_file_resolver = ResolveNormalFile;
+    m_file_resolver_user_data = this;
     SafeDeleteArray(text);
 
     if (preload && m_ready)

@@ -487,7 +487,11 @@ static Game_Content find_content(void)
         const GT_DB_Entry* entry = media->GetGameDBEntry();
         content.media = Game_Media_CDROM;
         content.key = media->GetCRC() != 0 ? std::string(crc) : get_section_name(media->GetFileName());
-        content.name = IsValidPointer(entry) ? std::string(entry->title) : path_strip_extension(media->GetFileName());
+        content.name = media->GetMediaInfo().folder ? media->GetFileName() : path_strip_extension(media->GetFileName());
+
+        if (IsValidPointer(entry))
+            content.name = entry->title;
+
         content.path = media->GetFilePath();
         playlist = content;
 

@@ -31,6 +31,7 @@
 #include "drive/memory_card.h"
 #include "input/keyboard.h"
 #include "media/media.h"
+#include "media/media_file.h"
 #include "system/msm58321.h"
 #include "system/pic.h"
 #include "system/pit.h"
@@ -5118,6 +5119,15 @@ json DebugAdapter::GetMediaInfo()
         {"crc", media->GetCRC()}
     };
 
+    if (media->GetMediaInfo().folder)
+    {
+        result["folder"] = true;
+        u32 left_out = m_core->GetCDROMMedia()->GetFolderLeftOut();
+
+        if (left_out > 0)
+            result["left_out"] = left_out;
+    }
+
     result["firmware"] = json::array();
 
     for (int i = 0; i < GT_FIRMWARE_COUNT; i++)
@@ -5330,11 +5340,12 @@ json DebugAdapter::StartLoadMedia(const std::string& file_path)
         if (!path_exists(file_path.c_str()))
             return {{"error", "File not found: " + file_path}};
 
-        if (!Media::IsCdRomName(file_path.c_str()) && !ends_with_no_case(file_path, ".zip") &&
+        if (!MediaFile::IsDirectory(file_path.c_str()) &&
+            !Media::IsCdRomName(file_path.c_str()) && !ends_with_no_case(file_path, ".zip") &&
             !ends_with_no_case(file_path, ".m3u") && !emu_hard_disk_is_image(file_path.c_str()) &&
             !emu_memory_card_is_image(file_path.c_str()) && !emu_floppy_is_image(file_path.c_str()))
-            return {{"error", "Not supported media: " + path_filename(file_path) + " is not a CD image, floppy or hard "
-                "disk image, IC memory card, ZIP or playlist"}};
+            return {{"error", "Not supported media: " + path_filename(file_path) + " is not a folder, CD image, "
+                "floppy or hard disk image, IC memory card, ZIP or playlist"}};
     }
 
     if (gui_is_rom_loading())
@@ -5353,10 +5364,12 @@ bool DebugAdapter::IsMediaLoading() const
 
 json DebugAdapter::FinishLoadMedia(const std::string& file_path)
 {
-    if (gui_is_rom_loading() && !gui_finish_loading_rom())
-        return {{"error", "Failed to load media file"}};
+    if (gui_is_rom_loading())
+        gui_finish_loading_rom();
 
-    if (emu_hard_disk_is_image(file_path.c_str()))
+    bool folder = MediaFile::IsDirectory(file_path.c_str());
+
+    if (!folder && emu_hard_disk_is_image(file_path.c_str()))
     {
         for (int i = 0; i < GT_MAX_HARD_DISKS; i++)
         {
@@ -5374,7 +5387,7 @@ json DebugAdapter::FinishLoadMedia(const std::string& file_path)
         return {{"error", "Failed to attach the hard disk image"}};
     }
 
-    if (emu_memory_card_is_image(file_path.c_str()))
+    if (!folder && emu_memory_card_is_image(file_path.c_str()))
     {
         if (!m_core->GetMemoryCard()->IsInserted())
             return {{"error", "Failed to insert the IC memory card image"}};
@@ -5384,7 +5397,7 @@ json DebugAdapter::FinishLoadMedia(const std::string& file_path)
         return result;
     }
 
-    if (emu_floppy_is_image(file_path.c_str()))
+    if (!folder && emu_floppy_is_image(file_path.c_str()))
     {
         if (gui_floppy_is_pending())
             return {{"error", "The disk in drive 0 has unsaved changes, confirm the insert in the GUI or use insert_floppy"}};
@@ -5393,7 +5406,10 @@ json DebugAdapter::FinishLoadMedia(const std::string& file_path)
     }
 
     if (!m_core->GetMedia()->IsReady())
-        return {{"error", "Failed to load media file"}};
+    {
+        const char* error = emu_get_media_load_error();
+        return {{"error", error[0] ? error : "Failed to load media file"}};
+    }
 
     return {{"success", true}, {"file_path", file_path}};
 }

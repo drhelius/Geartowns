@@ -58,6 +58,7 @@
 #include "input_macro.h"
 
 static bool open_rom = false;
+static bool open_cdrom_folder = false;
 static bool open_state = false;
 static bool save_state = false;
 static bool open_about = false;
@@ -149,6 +150,7 @@ void gui_init_menus(void)
 void gui_main_menu(void)
 {
     open_rom = false;
+    open_cdrom_folder = false;
     open_state = false;
     save_state = false;
     open_about = false;
@@ -529,6 +531,19 @@ static void menu_cdrom(void)
     if (ImGui::MenuItem("Insert Image...", config_hotkeys[config_HotkeyIndex_OpenROM].str, false, can_insert))
     {
         open_rom = true;
+    }
+
+    if (ImGui::MenuItem("Insert Folder...", NULL, false, can_insert))
+    {
+        open_cdrom_folder = true;
+    }
+
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::BeginTooltip();
+        ImGui::Text("Mount a folder as a read-only data CD with 8.3 file names.");
+        ImGui::Text("Boot from a floppy or hard disk to access the files.");
+        ImGui::EndTooltip();
     }
 
 #if defined(GT_ENABLE_PHYSICAL_CDROM)
@@ -3416,6 +3431,9 @@ static void file_dialogs(void)
         gui_shortcut_open_rom = false;
         gui_file_dialog_open_rom();
     }
+
+    if (open_cdrom_folder)
+        gui_file_dialog_insert_cdrom_folder();
 
     if (open_state)
         gui_file_dialog_load_state();

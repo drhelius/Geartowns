@@ -21,6 +21,7 @@
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "geartowns.h"
+#include "media/media_file.h"
 #include "config.h"
 #include "gui.h"
 #include "gui_actions.h"
@@ -415,8 +416,8 @@ void application_update_title_with_rom(const char* rom)
 void application_load_media(const ApplicationParams& params)
 {
     bool hard_disks = false;
-    bool floppy_media = IsValidPointer(params.rom_file) && !emu_hard_disk_is_image(params.rom_file) &&
-        emu_floppy_is_image(params.rom_file);
+    bool floppy_media = IsValidPointer(params.rom_file) && !MediaFile::IsDirectory(params.rom_file) &&
+        !emu_hard_disk_is_image(params.rom_file) && emu_floppy_is_image(params.rom_file);
     Emu_FloppyInfo floppies[2];
 
     for (int i = 0; i < GT_MAX_HARD_DISKS; i++)

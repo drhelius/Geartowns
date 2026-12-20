@@ -27,6 +27,7 @@
 #endif
 
 EXTERN void gui_file_dialog_open_rom(void);
+EXTERN void gui_file_dialog_insert_cdrom_folder(void);
 EXTERN void gui_file_dialog_load_state(void);
 EXTERN void gui_file_dialog_save_state(void);
 EXTERN void gui_file_dialog_choose_savestate_path(void);

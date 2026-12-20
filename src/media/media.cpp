@@ -145,19 +145,26 @@ bool Media::LoadMedia(const char* file_path)
     }
 
     Reset();
-    GatherDataFromPath(file_path);
+    bool folder = !IsCdRomUri(file_path) && MediaFile::IsDirectory(file_path);
+    GatherDataFromPath(folder ? trim_trailing_separators(file_path).c_str() : file_path);
 
     const char* extension = m_media_info.extension;
     bool ok = false;
 
-    if (extension[0] == '\0')
+    if (folder)
+    {
+        m_media_info.extension[0] = 0;
+        m_media_info.folder = true;
+        m_media_info.cdrom = true;
+        ok = m_cdrom_media->LoadFromFolder(file_path, m_preload_cdrom);
+    }
+    else if (extension[0] == 0)
     {
         Error("Media file has no extension: %s", file_path);
         Reset();
         return false;
     }
-
-    if (IsCdRomName(file_path))
+    else if (IsCdRomName(file_path))
     {
         m_media_info.cdrom = true;
         ok = m_cdrom_media->LoadFromFile(file_path, m_preload_cdrom);
@@ -170,7 +177,10 @@ bool Media::LoadMedia(const char* file_path)
     if (!ok)
     {
         Error("Unable to load media %s", file_path);
-        Reset();
+        if (folder)
+            ResetMediaInfo();
+        else
+            Reset();
         return false;
     }
 

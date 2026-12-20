@@ -39,6 +39,21 @@ INLINE bool CdRomMedia::GetStateCRC(u32* crc) const
     return IsValidPointer(m_current_image) && m_current_image->GetStateCRC(crc);
 }
 
+INLINE bool CdRomMedia::IsFolder() const
+{
+    return !m_folder.empty();
+}
+
+INLINE u32 CdRomMedia::GetFolderLeftOut() const
+{
+    return m_folder_left_out;
+}
+
+INLINE const char* CdRomMedia::GetFolderError() const
+{
+    return m_folder_error.c_str();
+}
+
 INLINE u32 CdRomMedia::GetCRC()
 {
     if (IsValidPointer(m_current_image))
@@ -100,7 +115,7 @@ INLINE const char* CdRomMedia::GetFileExtension()
 {
     if (IsValidPointer(m_current_image))
     {
-        return m_current_image->GetFileExtension();
+        return IsFolder() ? "folder" : m_current_image->GetFileExtension();
     }
     else
     {

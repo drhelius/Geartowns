@@ -31,6 +31,7 @@
 #include "ogl_renderer.h"
 #include "utils.h"
 #include "geartowns.h"
+#include "media/media_file.h"
 
 #define GUI_IMPORT
 #include "gui.h"
@@ -524,13 +525,15 @@ bool gui_load_rom(const char* path, const char* symbol_path, int playlist_index)
     GeartownsCore* core = emu_get_core();
     int drives = emu_is_empty() ? core->GetPendingMachineConfig().floppy_drives : core->GetMachineConfig().floppy_drives;
 
-    if (emu_hard_disk_is_image(path))
+    bool folder = MediaFile::IsDirectory(path);
+
+    if (!folder && emu_hard_disk_is_image(path))
         return gui_hard_disks_load(path);
 
-    if (emu_memory_card_is_image(path))
+    if (!folder && emu_memory_card_is_image(path))
         return gui_memory_card_load(path);
 
-    if (emu_floppy_is_image(path))
+    if (!folder && emu_floppy_is_image(path))
     {
         if (drives == 0)
         {
@@ -547,9 +550,10 @@ bool gui_load_rom(const char* path, const char* symbol_path, int playlist_index)
         return false;
     }
 
-    const char* media_path = path;
+    std::string folder_path = folder ? trim_trailing_separators(path) : "";
+    const char* media_path = folder ? folder_path.c_str() : path;
 
-    if (ends_with_no_case(path, ".m3u"))
+    if (!folder && ends_with_no_case(path, ".m3u"))
     {
         bool floppies = false;
 
@@ -571,10 +575,10 @@ bool gui_load_rom(const char* path, const char* symbol_path, int playlist_index)
 
         emu_cdrom_playlist_select(media_path);
     }
-    else if (!emu_cdrom_playlist_select(path))
+    else if (!emu_cdrom_playlist_select(media_path))
         emu_cdrom_playlist_clear();
 
-    config_push_recent_media(path);
+    config_push_recent_media(folder ? folder_path : path);
     start_loading_rom(media_path, symbol_path);
     return true;
 }
@@ -671,10 +675,13 @@ bool gui_finish_loading_rom(void)
         success = finish_loading_rom();
     else
     {
-        std::string message("Error loading media:\n");
+        std::string message = emu_get_media_load_error();
+        if (message.empty())
+            message = "Error loading media";
+
+        message += ":\n";
         message += loading_rom_path;
         gui_set_error_message(message.c_str());
-
     }
 
     load_pending_state();
@@ -1281,7 +1288,17 @@ static bool finish_loading_rom(void)
             emu_pause();
     }
 
-    if (emu_get_core()->GetMedia()->IsReady())
+    u32 left_out = emu_get_core()->GetCDROMMedia()->GetFolderLeftOut();
+
+    if (left_out > 0)
+    {
+        char message[96];
+        snprintf(message, sizeof(message), "CD-ROM loaded with %u %s left out", left_out,
+            left_out == 1 ? "entry" : "entries");
+        gui_notify(gui_NotificationWarning, ICON_MD_ALBUM, message,
+            "Some files or folders were unreadable or exceeded the disc limits.");
+    }
+    else if (emu_get_core()->GetMedia()->IsReady())
     {
         gui_notify(gui_NotificationSuccess, ICON_MD_ALBUM, "CD-ROM loaded", emu_get_core()->GetMedia()->GetFileName());
     }

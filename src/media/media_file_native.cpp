@@ -125,8 +125,8 @@ bool MediaFileNative::Exists(const char* path)
 bool MediaFileNative::IsDirectory(const char* path)
 {
 #if defined(_WIN32)
-    struct _stat64 info;
-    return (_wstat64(utf8_to_wstring(path).c_str(), &info) == 0) && ((info.st_mode & _S_IFDIR) != 0);
+    DWORD attributes = GetFileAttributesW(utf8_to_wstring(path).c_str());
+    return (attributes != INVALID_FILE_ATTRIBUTES) && ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0);
 #else
     struct stat info;
     return (stat(path, &info) == 0) && S_ISDIR(info.st_mode);

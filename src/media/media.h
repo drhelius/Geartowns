@@ -39,6 +39,7 @@ public:
         u32 crc;
         bool ready;
         bool cdrom;
+        bool folder;
         bool physical_cdrom;
         char physical_cdrom_device_id[256];
     };

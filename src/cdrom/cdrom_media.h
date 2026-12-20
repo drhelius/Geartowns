@@ -26,6 +26,7 @@
 #include "cdrom_common.h"
 #include "cdrom_image.h"
 
+class MediaFile;
 class CdRomCueBinImage;
 class CdRomChdImage;
 #if defined(GT_ENABLE_PHYSICAL_CDROM)
@@ -59,6 +60,10 @@ public:
     bool IsPlayableAudioSector(u32 lba);
     void SetCurrentSector(u32 sector);
     bool LoadFromFile(const char* path, bool preload);
+    bool LoadFromFolder(const char* path, bool preload);
+    bool IsFolder() const;
+    u32 GetFolderLeftOut() const;
+    const char* GetFolderError() const;
     bool LoadCueFromFile(const char* path, bool preload);
     bool LoadChdFromFile(const char* path, bool preload);
     bool LoadIsoFromFile(const char* path, bool preload);
@@ -73,8 +78,13 @@ public:
     bool PreloadTrack(u32 track_number, u32 lba);
 
 private:
+    void SetImage(CdRomImage* image);
+    static MediaFile* ResolveFolder(const char* reference, char* resolved_path, size_t resolved_size, void* user_data);
 
 private:
+    std::string m_folder;
+    std::string m_folder_error;
+    u32 m_folder_left_out;
     CdRomImage* m_current_image;
     u32 m_media_generation;
     CdRomCueBinImage* m_cue_bin_image;

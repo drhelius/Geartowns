@@ -155,6 +155,7 @@ EXTERN void emu_update(void);
 EXTERN void emu_load_media_async(const char* file_path);
 EXTERN void emu_load_physical_cdrom_async(const char* device_id);
 EXTERN bool emu_is_media_loading(void);
+EXTERN const char* emu_get_media_load_error(void);
 EXTERN bool emu_finish_media_loading(void);
 EXTERN void emu_set_gamepad_state(GT_Controllers controller, const GT_GamePad_State& state);
 EXTERN bool emu_key_pressed(GT_Keys key);

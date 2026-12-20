@@ -193,7 +193,8 @@ inline std::string trim_trailing_separators(const std::string& path)
 {
     std::string result(path);
 
-    while ((result.size() > 1) && ((result[result.size() - 1] == '/') || (result[result.size() - 1] == '\\')))
+    size_t root = ((path.size() >= 3) && (path[1] == ':')) ? 3 : 1;
+    while ((result.size() > root) && ((result[result.size() - 1] == '/') || (result[result.size() - 1] == '\\')))
         result.resize(result.size() - 1);
 
     return result;

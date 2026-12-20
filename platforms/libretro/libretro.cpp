@@ -275,7 +275,7 @@ static void update_floppy_drive(void);
 static bool path_is_cd_content(const char* path);
 static bool path_is_raw_floppy(const char* path);
 static bool disk_load(const char* path);
-static bool disk_add_images(const char* path, std::vector<DiskSetImage>& images);
+static bool disk_add_images(const char* path, std::vector<DiskSetImage>& images, bool allow_playlist = true);
 static bool disk_add_playlist(const char* path, std::vector<DiskSetImage>& images);
 static bool disk_add_floppy_images(const char* path, std::vector<DiskSetImage>& images);
 static bool disk_add_save_disk(const std::string& name, const char* label, const char* volume, std::vector<DiskSetImage>& images);
@@ -2824,15 +2824,17 @@ static bool disk_load(const char* path)
     return true;
 }
 
-static bool disk_add_images(const char* path, std::vector<DiskSetImage>& images)
+static bool disk_add_images(const char* path, std::vector<DiskSetImage>& images, bool allow_playlist)
 {
-    if (ends_with_no_case(path, ".m3u"))
-        return disk_add_playlist(path, images);
+    bool folder = !IsCdRomUri(path) && MediaFile::IsDirectory(path);
 
-    if (HardDiskImage::IsImage(path))
+    if (!folder && ends_with_no_case(path, ".m3u"))
+        return allow_playlist && disk_add_playlist(path, images);
+
+    if (!folder && HardDiskImage::IsImage(path))
         return hard_disk_attach(path);
 
-    if (FloppyImage::IsImageName(path) || ends_with_no_case(path, ".zip") || path_is_raw_floppy(path))
+    if (!folder && (FloppyImage::IsImageName(path) || ends_with_no_case(path, ".zip") || path_is_raw_floppy(path)))
     {
         if (disk_add_floppy_images(path, images))
             return true;
@@ -2845,13 +2847,13 @@ static bool disk_add_images(const char* path, std::vector<DiskSetImage>& images)
         return false;
     }
 
-    if (!path_is_cd_content(path))
+    if (!folder && !path_is_cd_content(path))
     {
         log_cb(RETRO_LOG_ERROR, "Not a CD-ROM (CUE, CHD, ISO), floppy or hard disk image: %s\n", path);
         return false;
     }
 
-    if (!IsCdRomUri(path))
+    if (!folder && !IsCdRomUri(path))
     {
         MediaFile* file = MediaFile::OpenFile(path);
 
@@ -2862,8 +2864,8 @@ static bool disk_add_images(const char* path, std::vector<DiskSetImage>& images)
     }
 
     DiskSetImage image;
-    image.path = path;
-    image.label = get_file_name(path, false);
+    image.path = folder ? trim_trailing_separators(path) : path;
+    image.label = path_filename(image.path);
     image.image = 0;
     image.disk = 0;
     image.crc = 0;
@@ -2906,7 +2908,7 @@ static bool disk_add_playlist(const char* path, std::vector<DiskSetImage>& image
 
         size_t first = images.size();
 
-        if (ends_with_no_case(entry.path.c_str(), ".m3u") || !disk_add_images(entry.path.c_str(), images))
+        if (!disk_add_images(entry.path.c_str(), images, false))
         {
             log_cb(RETRO_LOG_ERROR, "Playlist entry is missing or not a disk image: %s\n", entry.path.c_str());
             return false;
@@ -3020,8 +3022,23 @@ static bool disk_insert(unsigned index, int drive)
         bool loaded = core->LoadMedia(image.path.c_str());
         drive_entry[DISK_DRIVE_CDROM] = loaded ? (int)index : -1;
 
+        CdRomMedia* cdrom = core->GetCDROMMedia();
+
         if (loaded)
+        {
             image.crc_known = core->GetMedia()->GetStateCRC(&image.crc);
+            u32 left_out = cdrom->GetFolderLeftOut();
+
+            if (left_out > 0)
+            {
+                char message[96];
+                snprintf(message, sizeof(message), "CD-ROM loaded with %u %s left out", left_out,
+                    left_out == 1 ? "entry" : "entries");
+                show_message(message, 2, RETRO_LOG_WARN);
+            }
+        }
+        else if (cdrom->GetFolderError()[0] != 0)
+            show_message(cdrom->GetFolderError(), 3, RETRO_LOG_ERROR);
 
         return loaded;
     }

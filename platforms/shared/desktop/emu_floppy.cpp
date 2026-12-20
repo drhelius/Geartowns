@@ -100,7 +100,8 @@ bool emu_floppy_is_image(const char* path)
 
         for (size_t i = 0; i < entries.size(); i++)
         {
-            if (!ends_with_no_case(entries[i].c_str(), ".m3u") && !emu_floppy_is_image(entries[i].c_str()))
+            const char* entry = entries[i].c_str();
+            if (MediaFile::IsDirectory(entry) || (!ends_with_no_case(entry, ".m3u") && !emu_floppy_is_image(entry)))
                 return false;
         }
 
@@ -544,7 +545,7 @@ static bool build_entries(const char* path, std::vector<Floppy_Entry>& entries)
     {
         const char* entry = paths[i].c_str();
 
-        if (!ends_with_no_case(entry, ".m3u") && !emu_floppy_is_image(entry))
+        if (MediaFile::IsDirectory(entry) || (!ends_with_no_case(entry, ".m3u") && !emu_floppy_is_image(entry)))
             continue;
 
         if (ends_with_no_case(entry, ".m3u") || !add_file_entries(entry, entries))

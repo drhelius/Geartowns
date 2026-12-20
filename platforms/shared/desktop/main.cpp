@@ -428,11 +428,11 @@ static void print_usage(const char* program)
 
     printf("Usage: %s [options] [media_file] [symbol_file]\n", name ? name + 1 : program);
     printf("\nArguments:\n");
-    print_wrapped("  media_file", "CD-ROM (.cue .chd .iso), floppy (.d77 .d88 .hdm .xdf .img .mfm), .m3u playlist, "
+    print_wrapped("  media_file", "CD-ROM (.cue .chd .iso or folder), floppy (.d77 .d88 .hdm .xdf .img .mfm), .m3u playlist, "
         ".zip, hard disk (.hdd .h0-.h6, hard disk .chd, .hdm over 8 MB), or IC memory card (.icm)");
     print_wrapped("  symbol_file", "Symbol file for debugging");
     printf("\nMedia:\n");
-    print_wrapped("      --cd FILE", "CD-ROM image or .m3u playlist");
+    print_wrapped("      --cd PATH", "CD-ROM image, read-only folder or .m3u playlist");
     print_wrapped("      --fd1 FILE", "Floppy image in drive 1");
     print_wrapped("      --fd2 FILE", "Floppy image in drive 2");
     print_wrapped("      --hd0 FILE", "Hard disk image at SCSI ID 0, up to --hd6");

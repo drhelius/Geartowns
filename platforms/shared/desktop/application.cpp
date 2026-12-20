@@ -687,7 +687,9 @@ static void handle_mouse_cursor(void)
 {
     game_focus_update();
 
-    if (game_focus_pointer_captured() ||
+    if (emu_virtual_keyboard_is_open())
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Arrow);
+    else if (game_focus_pointer_captured() ||
         (gui_main_window_hovered && (emu_key_mapper_is_open() || (!config_debug.debug && !gui_has_open_window()))))
         ImGui::SetMouseCursor(ImGuiMouseCursor_None);
     else if (!config_debug.debug && config_emulator.fullscreen && !config_emulator.always_show_menu)

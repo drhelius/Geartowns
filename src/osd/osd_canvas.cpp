@@ -81,6 +81,12 @@ void OsdCanvas::SetColor(u8 index, u8 red, u8 green, u8 blue)
         m_palette[index] = 0xFF000000U | ((u32)red << 16) | ((u32)green << 8) | blue;
 }
 
+void OsdCanvas::SetAlpha(u8 index, u8 alpha)
+{
+    if (index < OSD_CANVAS_COLORS)
+        m_palette[index] = (m_palette[index] & 0x00FFFFFFU) | ((u32)alpha << 24);
+}
+
 void OsdCanvas::Clear(u8 color)
 {
     memset(m_pixels, color, (size_t)m_width * m_height);
@@ -152,6 +158,39 @@ void OsdCanvas::Present(u8* frame_buffer) const
 
     for (int i = 0; i < count; i++)
         destination[i] = m_palette[m_pixels[i] & (OSD_CANVAS_COLORS - 1)];
+}
+
+void OsdCanvas::Blend(u32* pixels, int width, int height) const
+{
+    if (width <= 0 || height <= 0)
+        return;
+
+    int step = (m_width << 16) / width;
+
+    for (int y = 0; y < height; y++)
+    {
+        const u8* row = m_pixels + ((y * m_height) / height) * m_width;
+        int offset = step / 2;
+
+        for (int x = 0; x < width; x++, offset += step)
+        {
+            u32 color = m_palette[row[offset >> 16] & (OSD_CANVAS_COLORS - 1)];
+            u32 alpha = color >> 24;
+
+            if (alpha < 255)
+            {
+                u32 bg = pixels[x];
+                u32 inverse = 256 - alpha;
+                u32 rb = ((color & 0xFF00FF) * alpha + (bg & 0xFF00FF) * inverse) >> 8;
+                u32 g = ((color & 0x00FF00) * alpha + (bg & 0x00FF00) * inverse) >> 8;
+                color = 0xFF000000U | (rb & 0xFF00FF) | (g & 0x00FF00);
+            }
+
+            pixels[x] = color;
+        }
+
+        pixels += width;
+    }
 }
 
 int OsdCanvas::GetTextWidth(const char* text, int advance)

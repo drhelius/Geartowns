@@ -131,6 +131,7 @@ static const int k_host_key_count = (int)(sizeof(k_host_keys) / sizeof(k_host_ke
 
 static const u16 k_host_key_f1 = 0x3A;
 static const u16 k_host_key_f2 = 0x3B;
+static const u16 k_host_key_f4 = 0x3D;
 static const u16 k_host_key_first_modifier = 0xE0;
 static const u16 k_host_key_left_shift = 0xE1;
 static const u16 k_host_key_left_alt = 0xE2;

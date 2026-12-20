@@ -386,6 +386,8 @@ static inline void process(config_Operation operation)
     CONFIG_BOOL("Input", "AllowSharedGamepads", config_input.allow_shared_gamepads, false);
     CONFIG_INT_RANGE("Input", "MouseSensitivity", config_emulator.mouse_sensitivity, 5, 1, 15);
     CONFIG_INT_RANGE("Input", "KeyboardLayout", config_input.keyboard_layout, GT_KEY_LAYOUT_CHARACTER, GT_KEY_LAYOUT_CHARACTER, GT_KEY_LAYOUT_POSITION);
+    CONFIG_INT_RANGE("Input", "VirtualKeyboardPosition", config_input.virtual_keyboard_position, 0, 0, 1);
+    CONFIG_INT_RANGE("Input", "VirtualKeyboardOpacity", config_input.virtual_keyboard_opacity, 2, 0, 3);
 
     // Players
     for (int i = 0; i < GT_MAX_GAMEPADS; i++)
@@ -528,8 +530,9 @@ static void before_read(int file_version)
 
 static void after_read(int file_version)
 {
-    UNUSED(file_version);
     hotkeys_validate();
+    if (file_version < 11 && !config_ini_data["Hotkeys"].has("VirtualKeyboardScancode"))
+        hotkeys_check_default(config_HotkeyIndex_VirtualKeyboard);
     sync_shader_preset_parameter_defaults();
 }
 

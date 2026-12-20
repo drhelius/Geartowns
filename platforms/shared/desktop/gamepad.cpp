@@ -20,6 +20,7 @@
 #include <SDL3/SDL.h>
 #include <fstream>
 #include "geartowns.h"
+#include "emu.h"
 #include "config.h"
 #include "gui.h"
 #include "gui_filedialogs.h"
@@ -42,6 +43,7 @@ static const int k_gamepad_key_buttons[GT_GAMEPAD_INPUT_LEFT_STICK_UP] =
 static bool gamepad_shortcut_prev[GT_MAX_GAMEPADS][config_HotkeyIndex_COUNT] = { };
 
 static void notify_gamepad(int player, SDL_Gamepad* controller, bool connected);
+static void disconnect_gamepad(int pad);
 static bool is_shortcut_handled_by_lower_port(int controller, int shortcut);
 
 bool gamepad_init(void)
@@ -155,8 +157,7 @@ void gamepad_add(void)
 
             if (!IsValidPointer(js) || !SDL_JoystickConnected(js))
             {
-                SDL_CloseGamepad(gamepad_controller[i]);
-                gamepad_controller[i] = NULL;
+                disconnect_gamepad(i);
                 Debug("Game controller %d closed when adding a new gamepad", i);
             }
         }
@@ -260,8 +261,7 @@ void gamepad_remove(SDL_JoystickID instance_id)
             if (current_id == instance_id)
             {
                 notify_gamepad(i, gamepad_controller[i], false);
-                SDL_CloseGamepad(gamepad_controller[i]);
-                gamepad_controller[i] = NULL;
+                disconnect_gamepad(i);
                 Debug("Game controller %d disconnected from slot %d", instance_id, i);
             }
         }
@@ -277,8 +277,7 @@ void gamepad_assign(int slot, SDL_JoystickID instance_id)
     {
         if (IsValidPointer(gamepad_controller[slot]))
         {
-            SDL_CloseGamepad(gamepad_controller[slot]);
-            gamepad_controller[slot] = NULL;
+            disconnect_gamepad(slot);
             Debug("Player %d controller set to None", slot + 1);
         }
         return;
@@ -312,9 +311,11 @@ void gamepad_assign(int slot, SDL_JoystickID instance_id)
     {
         if (IsValidPointer(gamepad_controller[slot]))
         {
-            SDL_CloseGamepad(gamepad_controller[slot]);
-            gamepad_controller[slot] = NULL;
+            disconnect_gamepad(slot);
         }
+
+        if (emu_virtual_keyboard_is_open() && emu_get_core()->GetVirtualKeyboard()->GetPad() == other)
+            emu_get_core()->GetVirtualKeyboard()->Close();
 
         gamepad_controller[slot] = gamepad_controller[other];
         gamepad_controller[other] = NULL;
@@ -325,8 +326,7 @@ void gamepad_assign(int slot, SDL_JoystickID instance_id)
 
     if (IsValidPointer(gamepad_controller[slot]))
     {
-        SDL_CloseGamepad(gamepad_controller[slot]);
-        gamepad_controller[slot] = NULL;
+        disconnect_gamepad(slot);
     }
 
     SDL_Gamepad* controller = SDL_OpenGamepad(instance_id);
@@ -353,8 +353,7 @@ void gamepad_remove_duplicates(void)
         {
             if (gamepad_controller[j] == gamepad_controller[i])
             {
-                SDL_CloseGamepad(gamepad_controller[i]);
-                gamepad_controller[i] = NULL;
+                disconnect_gamepad(i);
                 Debug("Player %d controller set to None, already used by Player %d", i + 1, j + 1);
                 break;
             }
@@ -384,6 +383,15 @@ int gamepad_get_detected(Gamepad_Detected_Info* out_list, int max_count)
     return result;
 }
 
+static void disconnect_gamepad(int pad)
+{
+    if (emu_virtual_keyboard_is_open() && emu_get_core()->GetVirtualKeyboard()->GetPad() == pad)
+        emu_get_core()->GetVirtualKeyboard()->Close();
+
+    SDL_CloseGamepad(gamepad_controller[pad]);
+    gamepad_controller[pad] = NULL;
+}
+
 void gamepad_read_state(SDL_Gamepad* controller, GT_Host_Gamepad_State* state)
 {
     state->buttons = 0;
@@ -398,6 +406,34 @@ void gamepad_read_state(SDL_Gamepad* controller, GT_Host_Gamepad_State* state)
     state->axes[GT_GAMEPAD_AXIS_LEFT_Y] = SDL_GetGamepadAxis(controller, SDL_GAMEPAD_AXIS_LEFTY);
     state->axes[GT_GAMEPAD_AXIS_RIGHT_X] = SDL_GetGamepadAxis(controller, SDL_GAMEPAD_AXIS_RIGHTX);
     state->axes[GT_GAMEPAD_AXIS_RIGHT_Y] = SDL_GetGamepadAxis(controller, SDL_GAMEPAD_AXIS_RIGHTY);
+}
+
+bool gamepad_keyboard_captured(int pad)
+{
+    GeartownsCore* core = emu_get_core();
+    if (!IsValidPointer(core))
+        return false;
+
+    VirtualKeyboard* keyboard = core->GetVirtualKeyboard();
+    for (int i = 0; i < GT_MAX_GAMEPADS; i++)
+    {
+        if (keyboard->IsPadCaptured(i) && (i == pad ||
+            (gamepad_controller[i] && gamepad_controller[i] == gamepad_controller[pad])))
+            return true;
+    }
+
+    return false;
+}
+
+static bool is_keyboard_control(int mapping)
+{
+    for (int i = GT_GAMEPAD_INPUT_A; i <= GT_GAMEPAD_INPUT_R1; i++)
+    {
+        if (mapping == k_gamepad_key_buttons[i])
+            return true;
+    }
+
+    return mapping == SDL_GAMEPAD_BUTTON_BACK || mapping == SDL_GAMEPAD_BUTTON_START;
 }
 
 void gamepad_check_shortcuts(int controller)
@@ -419,10 +455,16 @@ void gamepad_check_shortcuts(int controller)
             (ImGui::GetIO().WantCaptureKeyboard && !gui_main_window_active)))
             continue;
 
+        if (pressed && gamepad_keyboard_captured(controller) &&
+            (i != config_HotkeyIndex_VirtualKeyboard || is_keyboard_control(mapping)))
+            continue;
+
         if (pressed && is_shortcut_handled_by_lower_port(controller, i))
             continue;
 
-        if (hotkey_definitions[i].flags & HOTKEY_FLAG_HOLD)
+        if (i == config_HotkeyIndex_VirtualKeyboard && pressed)
+            emu_virtual_keyboard_toggle(controller);
+        else if (hotkey_definitions[i].flags & HOTKEY_FLAG_HOLD)
             hotkeys_set_held((config_HotkeyIndex)i, controller, pressed);
         else if (pressed)
             gui_hotkey((config_HotkeyIndex)i, true);

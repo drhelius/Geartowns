@@ -65,6 +65,7 @@ EXTERN void hotkeys_reset_defaults(bool debug);
 EXTERN SDL_Keymod hotkeys_default_mod(int hotkey);
 EXTERN bool hotkeys_is_allowed(int hotkey, int mod);
 EXTERN void hotkeys_validate(void);
+EXTERN void hotkeys_check_default(config_HotkeyIndex index);
 
 #undef HOTKEYS_IMPORT
 #undef EXTERN

@@ -250,6 +250,52 @@ struct retro_core_option_v2_definition option_defs_us[] = {
     /* Input */
 
     {
+        "geartowns_virtual_keyboard",
+        "Virtual Keyboard Button",
+        NULL,
+        "Show or hide the keyboard with controller 1. Choose Off to leave both stick buttons available for games.",
+        NULL,
+        "input",
+        {
+            { "l3", "L3" },
+            { "r3", "R3" },
+            { "off", "Off" },
+            { NULL, NULL },
+        },
+        "l3"
+    },
+    {
+        "geartowns_virtual_keyboard_position",
+        "Virtual Keyboard Position",
+        NULL,
+        "Choose where the virtual keyboard appears. Use the arrow below PF17-PF20 or the right shoulder button to move it during play.",
+        NULL,
+        "input",
+        {
+            { "bottom", "Bottom" },
+            { "top", "Top" },
+            { NULL, NULL },
+        },
+        "bottom"
+    },
+    {
+        "geartowns_virtual_keyboard_opacity",
+        "Virtual Keyboard Opacity",
+        NULL,
+        "Set the opacity of the virtual keyboard. Labels remain opaque.",
+        NULL,
+        "input",
+        {
+            { "50", "50%" },
+            { "65", "65%" },
+            { "85", "85%" },
+            { "100", "100%" },
+            { NULL, NULL },
+        },
+        "85"
+    },
+
+    {
         "geartowns_up_down_allowed",
         "Allow Opposing Directions",
         NULL,

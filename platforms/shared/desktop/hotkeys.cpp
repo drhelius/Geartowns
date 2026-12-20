@@ -37,6 +37,7 @@ const hotkey_Definition hotkey_definitions[] =
     { "MouseCapture", "Capture Mouse", HOTKEY_FLAG_GAMEPAD, SDL_SCANCODE_F11, mod_primary },
     { "KeyboardMapper", "Keyboard Mapper", flags_focus, SDL_SCANCODE_F1, mod_primary },
     { "KeyMapping", "Key Mapping", HOTKEY_FLAG_GAME_FOCUS, SDL_SCANCODE_F2, mod_primary },
+    { "VirtualKeyboard", "Virtual Keyboard", flags_focus, SDL_SCANCODE_F4, mod_primary },
     { "PasteKeystrokes", "Paste as Keystrokes", 0, SDL_SCANCODE_V, mod_primary | mod_shift },
     { "Fullscreen", "Fullscreen", flags_focus, SDL_SCANCODE_RETURN, SDL_KMOD_ALT },
     { "ShowMainMenu", "Show Main Menu", HOTKEY_FLAG_GAMEPAD, SDL_SCANCODE_M, mod_primary | mod_shift },
@@ -185,6 +186,25 @@ void hotkeys_validate(void)
         hotkey.key = hotkey_definitions[i].key;
         hotkey.mod = hotkeys_default_mod(i);
         config_update_hotkey_string(&hotkey);
+    }
+}
+
+void hotkeys_check_default(config_HotkeyIndex index)
+{
+    config_Hotkey& hotkey = config_hotkeys[index];
+
+    for (int i = 0; i < config_HotkeyIndex_COUNT; i++)
+    {
+        const config_Hotkey& other = config_hotkeys[i];
+
+        if ((i != index) && (other.key == hotkey.key) &&
+            (normalize_mod(other.mod) == normalize_mod(hotkey.mod)))
+        {
+            hotkey.key = SDL_SCANCODE_UNKNOWN;
+            hotkey.mod = SDL_KMOD_NONE;
+            config_update_hotkey_string(&hotkey);
+            break;
+        }
     }
 }
 

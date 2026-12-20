@@ -64,6 +64,7 @@ public:
     void Init(GT_Key_Event_Fn callback, void* context);
     void HostKeyPressed(u16 usage);
     void HostKeyReleased(u16 usage);
+    void SetVirtualKey(GT_Keys key, bool pressed);
     void SetPadKeys(const bool* keys);
     void IgnoreHostKey(u16 usage);
     void DiscardDeferredHostKeys();

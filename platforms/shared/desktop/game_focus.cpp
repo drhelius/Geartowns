@@ -95,7 +95,7 @@ bool game_focus_is_captured_mouse_event(const SDL_Event* event)
 
 bool game_focus_pointer_captured(void)
 {
-    return (focus_state != Focus_State_Off) && emu_has_pointer();
+    return (focus_state != Focus_State_Off) && emu_has_pointer() && !emu_virtual_keyboard_is_open();
 }
 
 void game_focus_update(void)

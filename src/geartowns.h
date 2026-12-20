@@ -30,6 +30,7 @@
 #include "input/input.h"
 #include "input/key_map.h"
 #include "osd/key_mapper.h"
+#include "osd/virtual_keyboard.h"
 #include "audio/audio.h"
 #include "cdrom/cdrom.h"
 #include "cdrom/cdrom_audio.h"

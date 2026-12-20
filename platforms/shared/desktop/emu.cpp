@@ -248,6 +248,7 @@ void emu_destroy(bool discard_changes)
 
     if (IsValidPointer(geartowns))
     {
+        geartowns->GetVirtualKeyboard()->Close();
         geartowns->GetKeyMapper()->Close();
         save_key_map();
     }
@@ -314,6 +315,7 @@ void emu_update(void)
 
     if (emu_is_empty())
     {
+        geartowns->GetVirtualKeyboard()->Close();
         geartowns->GetKeyMapper()->Close();
         update_key_map();
         emu_midi_idle();
@@ -632,6 +634,23 @@ bool emu_has_pointer(void)
     return false;
 }
 
+bool emu_virtual_keyboard_is_open(void)
+{
+    return IsValidPointer(geartowns) && geartowns->GetVirtualKeyboard()->IsOpen();
+}
+
+void emu_virtual_keyboard_toggle(int pad)
+{
+    if (emu_is_empty() || emu_key_mapper_is_open())
+        return;
+
+    VirtualKeyboard* keyboard = geartowns->GetVirtualKeyboard();
+    keyboard->Toggle(pad);
+
+    if (keyboard->IsOpen())
+        events_release_mouse();
+}
+
 bool emu_key_mapper_is_open(void)
 {
     return IsValidPointer(geartowns) && geartowns->GetKeyMapper()->IsOpen();
@@ -655,6 +674,7 @@ void emu_key_mapper_toggle(void)
         return;
 
     update_key_map();
+    geartowns->GetVirtualKeyboard()->Close();
     mapper->SetHotkeyNames(config_hotkeys[config_HotkeyIndex_KeyboardMapper].str,
         config_hotkeys[config_HotkeyIndex_KeyMapping].str);
     mapper->Open();

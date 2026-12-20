@@ -88,6 +88,11 @@ static bool controller_notice_pending = false;
 static GeartownsCore* core;
 static GT_Runtime_Info runtime_info;
 static u8* frame_buffer;
+static u32* keyboard_frame = NULL;
+static int keyboard_button = RETRO_DEVICE_ID_JOYPAD_L3;
+static bool keyboard_button_down = false;
+static bool keyboard_mouse_blocked = false;
+static bool keyboard_option_top = false;
 static s16 audio_buf[GT_AUDIO_BUFFER_SIZE];
 static int audio_sample_count = 0;
 static size_t savestate_size = 0;
@@ -150,6 +155,14 @@ static std::string key_map_path;
 static std::string global_key_map_path;
 static bool key_mapper_was_open = false;
 static bool key_mapping_was_enabled = true;
+
+static const unsigned k_retropad_inputs[GT_GAMEPAD_INPUT_LEFT_STICK_UP] =
+{
+    RETRO_DEVICE_ID_JOYPAD_B, RETRO_DEVICE_ID_JOYPAD_A, RETRO_DEVICE_ID_JOYPAD_Y, RETRO_DEVICE_ID_JOYPAD_X,
+    RETRO_DEVICE_ID_JOYPAD_UP, RETRO_DEVICE_ID_JOYPAD_DOWN, RETRO_DEVICE_ID_JOYPAD_LEFT, RETRO_DEVICE_ID_JOYPAD_RIGHT,
+    RETRO_DEVICE_ID_JOYPAD_L, RETRO_DEVICE_ID_JOYPAD_R, RETRO_DEVICE_ID_JOYPAD_L2, RETRO_DEVICE_ID_JOYPAD_R2,
+    RETRO_DEVICE_ID_JOYPAD_L3, RETRO_DEVICE_ID_JOYPAD_R3, RETRO_DEVICE_ID_JOYPAD_SELECT, RETRO_DEVICE_ID_JOYPAD_START
+};
 
 static const u16 k_joypad_buttons[RETRO_DEVICE_ID_JOYPAD_R + 1] = {
     GT_GAMEPAD_B, GT_GAMEPAD_C, GT_GAMEPAD_SELECT, GT_GAMEPAD_RUN, GT_GAMEPAD_UP, GT_GAMEPAD_DOWN, GT_GAMEPAD_LEFT,
@@ -256,7 +269,8 @@ static void update_controller_devices(unsigned port);
 static void apply_controller_device(unsigned port, unsigned device, bool log_device);
 static void release_controller_input(unsigned port);
 static void poll_input(void);
-static void apply_input(void);
+static void apply_input(bool speculative, bool secondary);
+static void present_frame(const u8* frame, const retro_game_geometry& geometry);
 static u16 poll_gamepad(int port);
 static void apply_gamepad(int port, u16 buttons);
 static u16 filter_opposing(u16 buttons, u16 previous, u16 first, u16 second);
@@ -477,6 +491,9 @@ void retro_deinit(void)
         unload_content();
 
     SafeDeleteArray(frame_buffer);
+    SafeDeleteArray(keyboard_frame);
+    keyboard_button = RETRO_DEVICE_ID_JOYPAD_L3;
+    keyboard_option_top = false;
     SafeDelete(core);
     MediaFile::SetVfsInterface(NULL);
 
@@ -604,9 +621,6 @@ void retro_run(void)
     if (frameskip_changed)
         update_frameskip();
 
-    poll_input();
-    apply_input();
-
     if (controller_notice_pending)
     {
         controller_notice_pending = false;
@@ -619,6 +633,9 @@ void retro_run(void)
         av_enable = RETRO_AV_ENABLE_VIDEO | RETRO_AV_ENABLE_AUDIO;
 
     bool speculative = speculative_frame(av_enable);
+    poll_input();
+    apply_input(speculative, (av_enable & RETRO_AV_ENABLE_HARD_DISABLE_AUDIO) != 0);
+
     bool render = (av_enable & RETRO_AV_ENABLE_VIDEO) != 0;
     bool visible = render;
 
@@ -677,14 +694,14 @@ void retro_run(void)
     retro_system_av_info info;
     get_system_av_info(&info);
     bool fps_changed = fabsf((float)info.timing.fps - current_fps) > 0.1f;
-    bool geometry_changed = (runtime_info.screen_width != current_screen_width) ||
-                            (runtime_info.screen_height != current_screen_height) ||
+    bool geometry_changed = ((int)info.geometry.base_width != current_screen_width) ||
+                            ((int)info.geometry.base_height != current_screen_height) ||
                             (info.geometry.aspect_ratio != current_aspect_ratio);
 
     if (fps_changed || geometry_changed)
     {
-        current_screen_width = runtime_info.screen_width;
-        current_screen_height = runtime_info.screen_height;
+        current_screen_width = info.geometry.base_width;
+        current_screen_height = info.geometry.base_height;
         current_aspect_ratio = info.geometry.aspect_ratio;
         current_fps = (float)info.timing.fps;
 
@@ -702,8 +719,7 @@ void retro_run(void)
         }
     }
 
-    video_cb((render || !libretro_supports_dupe) ? frame_buffer : NULL, runtime_info.screen_width,
-        runtime_info.screen_height, runtime_info.screen_width * sizeof(u32));
+    present_frame((render || !libretro_supports_dupe) ? frame_buffer : NULL, info.geometry);
 
     if (core->GetKeyMapper()->IsOpen())
     {
@@ -1055,6 +1071,7 @@ static void unload_content(void)
     cmos_shared_active = false;
     set_ffwd_override(false);
     core->GetKeyMapper()->Close();
+    core->GetVirtualKeyboard()->Close();
     key_map_save();
     key_map_path.clear();
     global_key_map_path.clear();
@@ -1283,12 +1300,65 @@ static void show_message(const char* message, unsigned priority, enum retro_log_
     environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
 }
 
+static void present_frame(const u8* frame, const retro_game_geometry& geometry)
+{
+    int width = (int)geometry.base_width;
+    int height = (int)geometry.base_height;
+    VirtualKeyboard* keyboard = core->GetVirtualKeyboard();
+
+    if (frame && keyboard->IsOpen() && width > 0 && height > 0)
+    {
+        if (!IsValidPointer(keyboard_frame))
+            keyboard_frame = new u32[GT_MAX_FRAME_BUFFER_WIDTH * GT_MAX_FRAME_BUFFER_HEIGHT];
+
+        int step_x = (runtime_info.screen_width << 16) / width;
+        for (int y = 0; y < height; y++)
+        {
+            int line = (y * runtime_info.screen_height) / height;
+            const u32* source = (const u32*)frame + line * runtime_info.screen_width;
+            u32* row = keyboard_frame + y * width;
+            if (width == runtime_info.screen_width)
+                memcpy(row, source, width * sizeof(u32));
+            else
+            {
+                int offset = step_x / 2;
+                for (int x = 0; x < width; x++, offset += step_x)
+                    row[x] = source[offset >> 16];
+            }
+        }
+
+        int panel = (height * VirtualKeyboard::Height + VirtualKeyboard::ScreenHeight / 2) / VirtualKeyboard::ScreenHeight;
+        int top = keyboard->IsTop() ? 0 : height - panel;
+        keyboard->Render();
+        keyboard->GetCanvas().Blend(keyboard_frame + top * width, width, panel);
+        frame = (const u8*)keyboard_frame;
+    }
+
+    video_cb(frame, width, height, width * sizeof(u32));
+}
+
+static int keyboard_output_size(int size, int minimum, int maximum)
+{
+    if (size <= 0 || size >= minimum)
+        return size;
+
+    int scaled = size * ((minimum + size - 1) / size);
+    return scaled <= maximum ? scaled : minimum;
+}
+
 static void get_system_av_info(struct retro_system_av_info* info)
 {
     core->GetRuntimeInfo(runtime_info);
 
     info->geometry.base_width   = runtime_info.screen_width;
     info->geometry.base_height  = runtime_info.screen_height;
+    if (core->GetVirtualKeyboard()->IsOpen())
+    {
+        info->geometry.base_width = keyboard_output_size(runtime_info.screen_width, VirtualKeyboard::Width,
+            GT_MAX_FRAME_BUFFER_WIDTH);
+        info->geometry.base_height = keyboard_output_size(runtime_info.screen_height, VirtualKeyboard::ScreenHeight,
+            GT_MAX_FRAME_BUFFER_HEIGHT);
+    }
     info->geometry.max_width    = GT_MAX_FRAME_BUFFER_WIDTH;
     info->geometry.max_height   = GT_MAX_FRAME_BUFFER_HEIGHT;
     info->geometry.aspect_ratio = aspect_ratio == 0.0f ?
@@ -1702,6 +1772,12 @@ static void set_input_descriptors(void)
                 (int)(sizeof(k_gamepad_mouse) / sizeof(k_gamepad_mouse[0])));
     }
 
+    if (keyboard_button >= 0 && input_device[0] != RETRO_DEVICE_NONE)
+    {
+        struct retro_input_descriptor toggle = { 0, RETRO_DEVICE_JOYPAD, 0, (unsigned)keyboard_button, "Virtual Keyboard" };
+        descriptors[count++] = toggle;
+    }
+
     memset(&descriptors[count], 0, sizeof(descriptors[count]));
     environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, descriptors);
 }
@@ -1721,6 +1797,8 @@ static int add_input_descriptors(struct retro_input_descriptor* descriptors, int
 
 static void clear_input_state(void)
 {
+    keyboard_button_down = false;
+    keyboard_mouse_blocked = false;
     clear_keyboard_state();
     memset(joypad_previous, 0, sizeof(joypad_previous));
     dpad_mouse_frames = 0;
@@ -1885,6 +1963,12 @@ static void apply_controller_device(unsigned port, unsigned device, bool log_dev
 
 static void release_controller_input(unsigned port)
 {
+    if (port == 0)
+    {
+        core->GetVirtualKeyboard()->Close();
+        keyboard_button_down = false;
+    }
+
     GT_GamePad_State state = { 0 };
     core->GetInput()->SetGamePadState((int)port, state);
     joypad_previous[port] = 0;
@@ -1914,7 +1998,61 @@ static void poll_input(void)
     }
 }
 
-static void apply_input(void)
+static GT_Host_Gamepad_State read_keyboard_gamepad(unsigned port)
+{
+    GT_Host_Gamepad_State state = { };
+    int bits = 0;
+
+    if (libretro_supports_bitmasks)
+        bits = input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+    else
+    {
+        for (int i = 0; i <= RETRO_DEVICE_ID_JOYPAD_R3; i++)
+            bits |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, i) ? (1 << i) : 0;
+    }
+
+    for (int i = 0; i < GT_GAMEPAD_INPUT_LEFT_STICK_UP; i++)
+    {
+        if (bits & (1 << k_retropad_inputs[i]))
+            state.buttons |= 1u << i;
+    }
+
+    state.axes[GT_GAMEPAD_AXIS_LEFT_X] = input_state_cb(port, RETRO_DEVICE_ANALOG,
+        RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
+    state.axes[GT_GAMEPAD_AXIS_LEFT_Y] = input_state_cb(port, RETRO_DEVICE_ANALOG,
+        RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
+
+    return state;
+}
+
+static void apply_keyboard_pointer(void)
+{
+    VirtualKeyboard* keyboard = core->GetVirtualKeyboard();
+    if (keyboard->IsOpen() || keyboard_mouse_blocked)
+    {
+        int dx = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
+        int dy = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
+        bool left = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) != 0;
+        bool right = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) != 0;
+        bool touch = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED) != 0;
+        keyboard_mouse_blocked = left || right || touch;
+
+        if (touch)
+        {
+            int x = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X);
+            int y = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
+            x = ((x + 32767) * VirtualKeyboard::Width) / 65535;
+            y = ((y + 32767) * VirtualKeyboard::ScreenHeight) / 65535;
+            if (!keyboard->IsTop())
+                y -= VirtualKeyboard::ScreenHeight - VirtualKeyboard::Height;
+            keyboard->SetPointer(x, y, true, right, false);
+        }
+        else
+            keyboard->MovePointer(dx, dy, left, right);
+    }
+}
+
+static void apply_input(bool speculative, bool secondary)
 {
     if (core->GetKeyMapper()->IsOpen())
     {
@@ -1922,11 +2060,43 @@ static void apply_input(void)
         return;
     }
 
+    VirtualKeyboard* keyboard = core->GetVirtualKeyboard();
+    if (!speculative || secondary)
+    {
+        bool was_top = keyboard->IsTop();
+        bool toggle = keyboard_button >= 0 && input_device[0] != RETRO_DEVICE_NONE &&
+            input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, keyboard_button);
+        if (toggle && !keyboard_button_down)
+            keyboard->Toggle(0);
+
+        keyboard_button_down = toggle;
+
+        if (keyboard->IsPadCaptured(0))
+            keyboard->UpdateGamepad(0, read_keyboard_gamepad(0), runtime_info.frame_time);
+
+        apply_keyboard_pointer();
+
+        if (!secondary && was_top != keyboard->IsTop())
+        {
+            struct retro_variable position = { "geartowns_virtual_keyboard_position", keyboard->IsTop() ? "top" : "bottom" };
+            if (environ_cb(RETRO_ENVIRONMENT_SET_VARIABLE, &position))
+                keyboard_option_top = keyboard->IsTop();
+        }
+    }
+
     int mouse_port = get_mouse_port();
     u16 dpad = 0;
 
     for (int i = 0; i < MAX_PADS; i++)
     {
+        if (keyboard->IsPadCaptured(i) || (i == mouse_port && (keyboard->IsPadCaptured(0) || keyboard_mouse_blocked)))
+        {
+            apply_gamepad(i, 0);
+            if (i == mouse_port)
+                dpad_mouse_frames = 0;
+            continue;
+        }
+
         bool joypad = IsJoypadDevice(input_device[i]);
         bool use_dpad = (i == 0) && (mouse_port >= 0) && (gamepad_mouse == GT_GAMEPAD_MOUSE_DPAD);
         u16 buttons = (joypad || use_dpad) ? poll_gamepad(i) : 0;
@@ -2408,6 +2578,34 @@ static void check_variables(void)
     {
         core->GetKeyMap()->SetLayout(strcmp(var.value, "jis") == 0 ? GT_KEY_LAYOUT_POSITION : GT_KEY_LAYOUT_CHARACTER);
     }
+
+    var.key = "geartowns_virtual_keyboard";
+    var.value = NULL;
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+    {
+        int button = strcmp(var.value, "r3") == 0 ? RETRO_DEVICE_ID_JOYPAD_R3 :
+            strcmp(var.value, "off") == 0 ? -1 : RETRO_DEVICE_ID_JOYPAD_L3;
+        if (keyboard_button != button)
+        {
+            keyboard_button = button;
+            set_input_descriptors();
+        }
+    }
+
+    var.key = "geartowns_virtual_keyboard_position";
+    var.value = NULL;
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+    {
+        bool top = strcmp(var.value, "top") == 0;
+        if (!content_loaded || top != keyboard_option_top)
+            core->GetVirtualKeyboard()->SetTop(top);
+        keyboard_option_top = top;
+    }
+
+    var.key = "geartowns_virtual_keyboard_opacity";
+    var.value = NULL;
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+        core->GetVirtualKeyboard()->SetOpacity(atoi(var.value));
 
     var.key = "geartowns_mouse_sensitivity";
     var.value = NULL;

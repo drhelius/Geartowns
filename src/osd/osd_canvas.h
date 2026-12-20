@@ -33,6 +33,7 @@ public:
     int GetWidth() const;
     int GetHeight() const;
     void SetColor(u8 index, u8 red, u8 green, u8 blue);
+    void SetAlpha(u8 index, u8 alpha);
     void Clear(u8 color);
     void FillRect(int x, int y, int width, int height, u8 color);
     void FrameRect(int x, int y, int width, int height, u8 color);
@@ -40,6 +41,7 @@ public:
     void DrawSmallText(int x, int y, const char* text, u8 color);
     void DrawCursor(int x, int y, u8 fill, u8 outline);
     void Present(u8* frame_buffer) const;
+    void Blend(u32* pixels, int width, int height) const;
     static int GetTextWidth(const char* text, int advance = 8);
     static int GetTextHeight(bool tall);
     static int GetSmallTextWidth(const char* text);

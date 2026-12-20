@@ -71,7 +71,8 @@ void events_emu(const SDL_Event* event, bool shortcut_consumed)
         {
             int controller = mouse_get_controller();
 
-            if (controller < 0 || (!game_focus_pointer_captured() && !gui_main_window_hovered) || emu_key_mapper_is_open())
+            if (controller < 0 || (!game_focus_pointer_captured() && !gui_main_window_hovered) ||
+                emu_key_mapper_is_open() || emu_virtual_keyboard_is_open())
                 break;
 
             float scale = (float)MAX(config_emulator.mouse_sensitivity, 1) / 6.0f;
@@ -99,7 +100,7 @@ void events_emu(const SDL_Event* event, bool shortcut_consumed)
             if (event->type == SDL_EVENT_MOUSE_BUTTON_UP)
                 mouse_buttons &= (u16)~button;
             else if ((game_focus_pointer_captured() || (gui_main_window_hovered && (gui_main_window_focused || !config_debug.debug))) &&
-                !emu_key_mapper_is_open())
+                !emu_key_mapper_is_open() && !emu_virtual_keyboard_is_open())
                 mouse_buttons |= button;
 
             input_update();
@@ -135,6 +136,28 @@ void events_emu(void)
 
 void events_update_gamepad_keys(bool move_mouse)
 {
+    VirtualKeyboard* keyboard = emu_get_core()->GetVirtualKeyboard();
+    for (int pad = 0; pad < GT_MAX_GAMEPADS; pad++)
+    {
+        if (!keyboard->IsPadCaptured(pad))
+            continue;
+
+        if (pad == keyboard->GetPad() && (gui_in_use || gui_dialog_in_use || !SDL_GetKeyboardFocus() ||
+            gui_file_dialog_is_active()))
+            keyboard->ReleaseAll();
+        else
+        {
+            GT_Host_Gamepad_State state = { };
+            GT_Runtime_Info info;
+            if (IsValidPointer(gamepad_controller[pad]))
+                gamepad_read_state(gamepad_controller[pad], &state);
+            emu_get_runtime(info);
+            keyboard->UpdateGamepad(pad, state, info.frame_time);
+        }
+
+        input_update();
+    }
+
     if ((emu_game_get(Emu_Game_Setting_GamepadUse1) != GT_GAMEPAD_USE_KEYS) &&
         (emu_game_get(Emu_Game_Setting_GamepadUse2) != GT_GAMEPAD_USE_KEYS))
         return;
@@ -148,7 +171,7 @@ void events_update_gamepad_keys(bool move_mouse)
     {
         SDL_Gamepad* controller = gamepad_controller[pad];
 
-        if (!active || !IsValidPointer(controller) ||
+        if (!active || !IsValidPointer(controller) || gamepad_keyboard_captured(pad) ||
             (emu_game_get(Emu_Game_Setting_GamepadUse1 + pad) != GT_GAMEPAD_USE_KEYS))
         {
             gamepad_keys[pad].Reset();
@@ -332,7 +355,8 @@ static GT_GamePad_State input_build_state(int controller)
 
     SDL_Gamepad* gamepad = gamepad_controller[controller];
 
-    if (!IsValidPointer(gamepad) || (emu_game_get(Emu_Game_Setting_GamepadUse1 + controller) == GT_GAMEPAD_USE_KEYS))
+    if (!IsValidPointer(gamepad) || gamepad_keyboard_captured(controller) ||
+        (emu_game_get(Emu_Game_Setting_GamepadUse1 + controller) == GT_GAMEPAD_USE_KEYS))
         return state;
 
     const config_Input_Gamepad& mapping = config_input_gamepad[controller];

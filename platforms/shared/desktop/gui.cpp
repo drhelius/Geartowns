@@ -80,6 +80,7 @@ static void show_error_window(void);
 static void show_quit_popup(void);
 static void show_loading_popup(void);
 static void update_key_mapper_pointer(const ImVec2& min, const ImVec2& max);
+static void draw_virtual_keyboard(const ImVec2& min, const ImVec2& max);
 static void select_save_slot(int slot);
 static bool finish_loading_rom(void);
 static void load_pending_state(void);
@@ -191,6 +192,7 @@ void gui_apply_settings(void)
 
     set_style();
 
+    emu_get_core()->GetVirtualKeyboard()->SetTop(config_input.virtual_keyboard_position == 1);
     emu_audio_sync = config_audio.sync;
 
     emu_audio_mute(!config_audio.enable);
@@ -375,6 +377,9 @@ void gui_hotkey(config_HotkeyIndex hotkey, bool pressed)
         break;
     case config_HotkeyIndex_MouseCapture:
         game_focus_toggle_mouse();
+        break;
+    case config_HotkeyIndex_VirtualKeyboard:
+        emu_virtual_keyboard_toggle();
         break;
     case config_HotkeyIndex_KeyboardMapper:
         emu_key_mapper_toggle();
@@ -1121,6 +1126,8 @@ static void main_window(void)
 
         draw_list->PushClipRect(clip_min, clip_max, false);
         draw_list->AddImage((ImTextureID)(intptr_t)ogl_renderer_get_screen_texture(), image_min, image_max, ImVec2(0, 0), ImVec2(tex_h, tex_v));
+        if (emu_virtual_keyboard_is_open())
+            draw_virtual_keyboard(image_min, image_max);
         draw_list->PopClipRect();
 
         if (emu_key_mapper_is_open())
@@ -1180,6 +1187,34 @@ static void update_output_focus(bool output_was_focused)
     output_blocked = blocked;
     output_powered = powered;
     output_game_focus = game_focus;
+}
+
+static void draw_virtual_keyboard(const ImVec2& min, const ImVec2& max)
+{
+    VirtualKeyboard* keyboard = emu_get_core()->GetVirtualKeyboard();
+    static const int opacity[] = { 50, 65, 85, 100 };
+    keyboard->SetOpacity(opacity[config_input.virtual_keyboard_opacity]);
+
+    float width = max.x - min.x;
+    float height = (max.y - min.y) * VirtualKeyboard::Height / VirtualKeyboard::ScreenHeight;
+    if (width <= 0.0f || height <= 0.0f)
+        return;
+
+    float top = keyboard->IsTop() ? min.y : max.y - height;
+    ImVec2 mouse = ImGui::GetMousePos();
+    bool over = gui_main_window_hovered && !gui_in_use && ImGui::IsMousePosValid(&mouse) &&
+        mouse.x >= min.x && mouse.x < max.x && mouse.y >= top && mouse.y < top + height;
+    int x = over ? (int)((mouse.x - min.x) * VirtualKeyboard::Width / width) : -1;
+    int y = over ? (int)((mouse.y - top) * VirtualKeyboard::Height / height) : -1;
+    keyboard->SetPointer(x, y, ImGui::IsMouseDown(ImGuiMouseButton_Left), ImGui::IsMouseDown(ImGuiMouseButton_Right), false);
+    config_input.virtual_keyboard_position = keyboard->IsTop() ? 1 : 0;
+
+    if (keyboard->IsOpen())
+    {
+        top = keyboard->IsTop() ? min.y : max.y - height;
+        ImTextureID texture = (ImTextureID)(intptr_t)ogl_renderer_get_keyboard_texture();
+        ImGui::GetWindowDrawList()->AddImage(texture, ImVec2(min.x, top), ImVec2(max.x, top + height));
+    }
 }
 
 static void update_key_mapper_pointer(const ImVec2& min, const ImVec2& max)

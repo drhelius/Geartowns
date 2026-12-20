@@ -52,6 +52,7 @@ EXTERN void gamepad_remove(SDL_JoystickID instance_id);
 EXTERN void gamepad_assign(int slot, SDL_JoystickID instance_id);
 EXTERN void gamepad_remove_duplicates(void);
 EXTERN void gamepad_read_state(SDL_Gamepad* controller, GT_Host_Gamepad_State* state);
+EXTERN bool gamepad_keyboard_captured(int pad);
 EXTERN void gamepad_check_shortcuts(int controller);
 EXTERN bool gamepad_get_button(SDL_Gamepad* controller, int mapping);
 EXTERN int gamepad_get_detected(Gamepad_Detected_Info* out_list, int max_count);

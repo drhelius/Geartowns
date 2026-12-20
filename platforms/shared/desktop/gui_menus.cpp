@@ -2173,8 +2173,44 @@ static void menu_input(void)
         {
             ImGui::BeginTooltip();
             ImGui::Text("Locks the mouse in the window and turns hotkeys off,");
-            ImGui::Text("except Game Focus, Fullscreen and the keyboard mapper's.");
+            ImGui::Text("except Game Focus, Fullscreen, Keyboard Mapper and Virtual Keyboard.");
             ImGui::EndTooltip();
+        }
+
+        if (ImGui::BeginMenu("Virtual Keyboard"))
+        {
+            if (ImGui::MenuItem("Show Keyboard", config_hotkeys[config_HotkeyIndex_VirtualKeyboard].str,
+                emu_virtual_keyboard_is_open(), !emu_is_empty() && !emu_key_mapper_is_open()))
+                emu_virtual_keyboard_toggle();
+
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::BeginTooltip();
+                ImGui::Text("Press FM Towns keys while the game runs.");
+                ImGui::Text("Right-click a key or use Hold to keep it pressed.");
+                ImGui::EndTooltip();
+            }
+
+            if (ImGui::BeginMenu("Position"))
+            {
+                const char* values = "Bottom\0Top\0";
+                ImGui::PushItemWidth(gui_get_combo_width(ImGui::CalcTextSize("Bottom").x));
+                if (ImGui::Combo("##virtual_keyboard_position", &config_input.virtual_keyboard_position, values))
+                    emu_get_core()->GetVirtualKeyboard()->SetTop(config_input.virtual_keyboard_position == 1);
+                ImGui::PopItemWidth();
+                ImGui::EndMenu();
+            }
+
+            if (ImGui::BeginMenu("Opacity"))
+            {
+                const char* values = "50%\0" "65%\0" "85%\0" "100%\0";
+                ImGui::PushItemWidth(gui_get_combo_width(ImGui::CalcTextSize("100%").x));
+                ImGui::Combo("##virtual_keyboard_opacity", &config_input.virtual_keyboard_opacity, values);
+                ImGui::PopItemWidth();
+                ImGui::EndMenu();
+            }
+
+            ImGui::EndMenu();
         }
 
         ImGui::Separator();

@@ -42,6 +42,7 @@ class X87;
 class Input;
 class KeyMap;
 class KeyMapper;
+class VirtualKeyboard;
 class Media;
 class Memory;
 class IO;
@@ -172,6 +173,7 @@ public:
     Input* GetInput();
     KeyMap* GetKeyMap();
     KeyMapper* GetKeyMapper();
+    VirtualKeyboard* GetVirtualKeyboard();
     Memory* GetMemory();
     GT_CMOS_File_Result LoadCMOSFile(const char* path, GT_Machine_Model model);
     GT_CMOS_File_Result SaveCMOSFileIfChanged(const char* path);
@@ -258,6 +260,7 @@ private:
     Input* m_input;
     KeyMap* m_key_map;
     KeyMapper* m_key_mapper;
+    VirtualKeyboard* m_virtual_keyboard;
     Media* m_media;
     Memory* m_memory;
     I386* m_i386;

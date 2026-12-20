@@ -104,6 +104,8 @@ SOURCES_CXX :=  $(DEPS_DIR)/bochs_fpu/bochs_fpu.cpp \
                 $(SOURCE_DIR)/video/sprite.cpp \
                 $(SOURCE_DIR)/video/video.cpp \
                 $(SOURCE_DIR)/osd/osd_canvas.cpp \
+                $(SOURCE_DIR)/osd/osd_keyboard.cpp \
+                $(SOURCE_DIR)/osd/virtual_keyboard.cpp \
                 $(SOURCE_DIR)/osd/key_mapper.cpp
 
 ifneq ($(DISABLE_MT32), 1)

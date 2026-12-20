@@ -101,6 +101,21 @@ void KeyMap::HostKeyReleased(u16 usage)
         ClearShiftOverride();
 }
 
+void KeyMap::SetVirtualKey(GT_Keys key, bool pressed)
+{
+    if (key <= GT_KEY_NONE || key >= GT_KEY_COUNT)
+        return;
+
+    if (pressed)
+    {
+        FlushDeferredHostKeys(0);
+        ClearShiftOverride();
+        PressKey((u8)key);
+    }
+    else
+        ReleaseKey((u8)key);
+}
+
 void KeyMap::SetPadKeys(const bool* keys)
 {
     bool down[GT_KEY_COUNT] = { };

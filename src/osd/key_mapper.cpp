@@ -21,27 +21,7 @@
 #include "key_mapper_layout.h"
 #include "../input/host_keys.h"
 
-static const u8 k_color_background = 0;
-static const u8 k_color_title = 1;
-static const u8 k_color_key = 2;
-static const u8 k_color_border = 3;
-static const u8 k_color_text = 4;
-static const u8 k_color_dim = 5;
-static const u8 k_color_remapped = 6;
-static const u8 k_color_unreachable = 7;
-static const u8 k_color_selected = 8;
-static const u8 k_color_pressed = 9;
-static const u8 k_color_hover = 10;
-static const u8 k_color_dark = 11;
-static const u8 k_color_button = 12;
-static const u8 k_color_warning = 13;
-static const u8 k_color_game = 14;
-static const u8 k_color_black = 15;
-static const u8 k_color_global = 16;
-
-static const u8 k_key_flag_reachable = 0x01;
-static const u8 k_key_flag_remapped = 0x02;
-static const u8 k_key_flag_pressed = 0x04;
+using namespace OsdKeyboardColors;
 
 static const int k_margin = 16;
 static const int k_title_height = 22;
@@ -99,23 +79,7 @@ void KeyMapper::Init(KeyMap* key_map)
 {
     m_key_map = key_map;
     m_canvas.Init(k_key_mapper_width, k_key_mapper_height);
-    m_canvas.SetColor(k_color_background, 22, 26, 38);
-    m_canvas.SetColor(k_color_title, 10, 12, 20);
-    m_canvas.SetColor(k_color_key, 84, 90, 108);
-    m_canvas.SetColor(k_color_border, 8, 8, 12);
-    m_canvas.SetColor(k_color_text, 236, 236, 240);
-    m_canvas.SetColor(k_color_dim, 140, 146, 162);
-    m_canvas.SetColor(k_color_remapped, 40, 92, 196);
-    m_canvas.SetColor(k_color_unreachable, 178, 44, 44);
-    m_canvas.SetColor(k_color_selected, 228, 196, 40);
-    m_canvas.SetColor(k_color_pressed, 52, 168, 76);
-    m_canvas.SetColor(k_color_hover, 255, 255, 255);
-    m_canvas.SetColor(k_color_dark, 16, 16, 16);
-    m_canvas.SetColor(k_color_button, 62, 68, 88);
-    m_canvas.SetColor(k_color_warning, 250, 196, 72);
-    m_canvas.SetColor(k_color_game, 30, 132, 140);
-    m_canvas.SetColor(k_color_black, 0, 0, 0);
-    m_canvas.SetColor(k_color_global, 116, 72, 168);
+    m_keyboard.Init(&m_canvas, k_key_mapper_origin_y, k_key_mapper_unit_y);
 }
 
 void KeyMapper::SetTitle(const char* title)
@@ -244,7 +208,7 @@ void KeyMapper::Render(u8* frame_buffer)
     UpdateKeyFlags();
     m_canvas.Clear(k_color_background);
     DrawTitle();
-    DrawKeyboard();
+    m_keyboard.Draw(m_key_flags, m_selected, m_keyboard.FindLayoutKey(m_pointer_x, m_pointer_y));
     DrawLegend();
     DrawInfo();
     DrawButtons();
@@ -329,7 +293,7 @@ void KeyMapper::Click(int x, int y)
         return;
     }
 
-    int index = FindLayoutKey(x, y);
+    int index = m_keyboard.FindLayoutKey(x, y);
 
     if (index >= 0)
     {
@@ -343,7 +307,7 @@ void KeyMapper::RightClick(int x, int y)
 {
     m_reset_armed = false;
     m_query_usage = 0;
-    int index = FindLayoutKey(x, y);
+    int index = m_keyboard.FindLayoutKey(x, y);
 
     if (index < 0)
         return;
@@ -380,47 +344,6 @@ void KeyMapper::BindHostKey(u16 usage)
     }
 
     m_message = "Bound " + DescribeHostKey(usage) + " \x1A " + KeyMap::GetKeyLabel(m_selected);
-}
-
-int KeyMapper::FindLayoutKey(int x, int y) const
-{
-    for (int i = 0; i < k_key_mapper_key_count; i++)
-    {
-        int kx, ky, kw, kh;
-        GetKeyRect(i, &kx, &ky, &kw, &kh);
-
-        if (is_inside(x, y, kx, ky, kw, kh))
-            return i;
-    }
-
-    return -1;
-}
-
-void KeyMapper::GetKeyRect(int index, int* x, int* y, int* width, int* height) const
-{
-    const GT_Key_Mapper_Key& key = k_key_mapper_layout[index];
-    int x0 = k_key_mapper_origin_x + ((key.x * k_key_mapper_unit_x) / k_key_mapper_grid);
-    int x1 = k_key_mapper_origin_x + (((key.x + key.width) * k_key_mapper_unit_x) / k_key_mapper_grid);
-    int y0 = k_key_mapper_origin_y + ((key.y * k_key_mapper_unit_y) / k_key_mapper_grid);
-    int y1 = k_key_mapper_origin_y + (((key.y + key.height) * k_key_mapper_unit_y) / k_key_mapper_grid);
-    *x = x0;
-    *y = y0;
-    *width = x1 - x0 - 2;
-    *height = y1 - y0 - 2;
-}
-
-int KeyMapper::GetKeyboardBottom() const
-{
-    int bottom = k_key_mapper_origin_y;
-
-    for (int i = 0; i < k_key_mapper_key_count; i++)
-    {
-        int x, y, width, height;
-        GetKeyRect(i, &x, &y, &width, &height);
-        bottom = MAX(bottom, y + height);
-    }
-
-    return bottom;
 }
 
 void KeyMapper::UpdateKeyFlags()
@@ -470,70 +393,13 @@ void KeyMapper::DrawTitle()
     m_canvas.DrawText(k_key_mapper_width - 8 - hint_width, 3, hint.c_str(), k_color_dim, true);
 }
 
-void KeyMapper::DrawKeyboard()
-{
-    for (int i = 0; i < k_key_mapper_key_count; i++)
-    {
-        const GT_Key_Mapper_Key& key = k_key_mapper_layout[i];
-        int x, y, width, height;
-        GetKeyRect(i, &x, &y, &width, &height);
-
-        bool selected = key.key == m_selected;
-        u8 flags = m_key_flags[key.key];
-        u8 fill = k_color_key;
-        u8 text = k_color_text;
-        u8 frame = k_color_border;
-
-        if ((flags & k_key_flag_pressed) != 0)
-            fill = k_color_pressed;
-        else if (selected)
-        {
-            fill = k_color_selected;
-            text = k_color_dark;
-        }
-        else if ((flags & k_key_flag_reachable) == 0)
-            fill = k_color_unreachable;
-        else if ((flags & k_key_flag_remapped) != 0)
-            fill = k_color_remapped;
-
-        if (IsPointerIn(x, y, width, height))
-            frame = k_color_hover;
-
-        m_canvas.FillRect(x, y, width, height, fill);
-        m_canvas.FrameRect(x, y, width, height, frame);
-
-        std::string label = key.label;
-        size_t split = label.find('\n');
-        std::string first = label.substr(0, split);
-        std::string second = split == std::string::npos ? "" : label.substr(split + 1);
-        int lines = second.empty() ? 1 : 2;
-        bool small = (OsdCanvas::GetTextWidth(first.c_str()) > width - 4) ||
-            (OsdCanvas::GetTextWidth(second.c_str()) > width - 4) || (((lines * 8) + ((lines - 1) * 2)) > height - 4);
-        int line_height = small ? 6 : 8;
-        int top = y + ((height - ((lines * line_height) + ((lines - 1) * 2))) / 2);
-
-        DrawKeyLabel(x, top, width, first.c_str(), text, small);
-
-        if (lines == 2)
-            DrawKeyLabel(x, top + line_height + 2, width, second.c_str(), text, small);
-    }
-}
-
-void KeyMapper::DrawKeyLabel(int x, int y, int width, const char* label, u8 color, bool small)
-{
-    if (small)
-        m_canvas.DrawSmallText(x + ((width - OsdCanvas::GetSmallTextWidth(label)) / 2), y, label, color);
-    else
-        m_canvas.DrawText(x + ((width - OsdCanvas::GetTextWidth(label) + 1) / 2), y, label, color, false);
-}
-
 void KeyMapper::DrawLegend()
 {
     static const u8 k_colors[5] = { k_color_key, k_color_remapped, k_color_unreachable, k_color_selected,
         k_color_pressed };
     static const char* const k_names[5] = { "Built-in", "Remapped", "No host key", "Selected", "Pressed" };
     int x = k_key_mapper_origin_x;
-    int y = GetKeyboardBottom() + 8;
+    int y = m_keyboard.GetKeyboardBottom() + 8;
 
     for (int i = 0; i < 5; i++)
     {
@@ -546,7 +412,7 @@ void KeyMapper::DrawLegend()
 
 void KeyMapper::DrawInfo()
 {
-    int y = GetKeyboardBottom() + 26;
+    int y = m_keyboard.GetKeyboardBottom() + 26;
     m_chip_count = 0;
 
     if (m_selected == GT_KEY_NONE)

@@ -56,6 +56,8 @@
     <ClCompile Include="..\..\src\input\key_map.cpp" />
     <ClCompile Include="..\..\src\input\gamepad_keys.cpp" />
     <ClCompile Include="..\..\src\osd\osd_canvas.cpp" />
+    <ClCompile Include="..\..\src\osd\osd_keyboard.cpp" />
+    <ClCompile Include="..\..\src\osd\virtual_keyboard.cpp" />
     <ClCompile Include="..\..\src\osd\key_mapper.cpp" />
     <ClCompile Include="..\..\src\system\memory.cpp" />
     <ClCompile Include="..\..\src\audio\midi_out.cpp" />
@@ -639,6 +641,8 @@
     <ClInclude Include="..\..\src\input\gamepad_keys.h" />
     <ClInclude Include="..\..\src\osd\osd_font.h" />
     <ClInclude Include="..\..\src\osd\osd_canvas.h" />
+    <ClInclude Include="..\..\src\osd\osd_keyboard.h" />
+    <ClInclude Include="..\..\src\osd\virtual_keyboard.h" />
     <ClInclude Include="..\..\src\osd\key_mapper.h" />
     <ClInclude Include="..\..\src\osd\key_mapper_layout.h" />
     <ClInclude Include="..\..\src\system\memory.h" />

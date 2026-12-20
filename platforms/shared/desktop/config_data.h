@@ -25,7 +25,7 @@
 #include "geartowns.h"
 #include "input/gamepad_keys.h"
 
-static const int config_version = 10;
+static const int config_version = 11;
 static const int config_minimum_version = 5;
 static const int config_max_recent_roms = 10;
 static const int config_max_recent_floppies = 10;
@@ -226,6 +226,8 @@ struct config_Input
     int controller_type[GT_MAX_GAMEPADS];
     int keyboard_mode[GT_MAX_GAMEPADS];
     int keyboard_layout;
+    int virtual_keyboard_position;
+    int virtual_keyboard_opacity;
 };
 
 struct config_Input_Keyboard
@@ -273,6 +275,7 @@ enum config_HotkeyIndex
     config_HotkeyIndex_MouseCapture,
     config_HotkeyIndex_KeyboardMapper,
     config_HotkeyIndex_KeyMapping,
+    config_HotkeyIndex_VirtualKeyboard,
     config_HotkeyIndex_PasteKeystrokes,
     config_HotkeyIndex_Fullscreen,
     config_HotkeyIndex_ShowMainMenu,

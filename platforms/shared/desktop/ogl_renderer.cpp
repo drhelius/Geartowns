@@ -53,6 +53,8 @@ static int shader_source_width = 0;
 static int shader_source_height = 0;
 static u64 shader_video_frame_counter = 0;
 
+static uint32_t keyboard_texture = 0;
+static u32* keyboard_pixels = NULL;
 static uint32_t quad_shader_program = 0;
 static uint32_t quad_vao = 0;
 static uint32_t quad_vbo = 0;
@@ -157,6 +159,9 @@ void ogl_renderer_destroy(void)
 {
     ogl_renderer_flush_recording();
 
+    glDeleteTextures(1, &keyboard_texture);
+    keyboard_texture = 0;
+    SafeDeleteArray(keyboard_pixels);
     glDeleteTextures(1, &ogl_renderer_emu_texture);
     glDeleteTextures(1, &ogl_renderer_emu_savestates);
     glDeleteTextures(1, &ogl_renderer_emu_debug_framebuffer);
@@ -285,6 +290,28 @@ void ogl_renderer_set_screen_geometry(const OglRendererScreenGeometry* geometry)
         return;
 
     screen_geometry = *geometry;
+}
+
+uint32_t ogl_renderer_get_keyboard_texture(void)
+{
+    VirtualKeyboard* keyboard = emu_get_core()->GetVirtualKeyboard();
+
+    if (keyboard->Render() || !keyboard_texture)
+    {
+        if (!keyboard_texture)
+        {
+            keyboard_pixels = new u32[VirtualKeyboard::Width * VirtualKeyboard::Height];
+            create_texture_2d(&keyboard_texture, VirtualKeyboard::Width, VirtualKeyboard::Height, GL_RGBA8,
+                GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, NULL, false);
+        }
+
+        keyboard->GetCanvas().Present((u8*)keyboard_pixels);
+        glBindTexture(GL_TEXTURE_2D, keyboard_texture);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, VirtualKeyboard::Width, VirtualKeyboard::Height, GL_BGRA,
+            GL_UNSIGNED_INT_8_8_8_8_REV, keyboard_pixels);
+    }
+
+    return keyboard_texture;
 }
 
 uint32_t ogl_renderer_get_screen_texture(void)

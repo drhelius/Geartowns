@@ -97,6 +97,11 @@ INLINE KeyMapper* GeartownsCore::GetKeyMapper()
     return m_key_mapper;
 }
 
+INLINE VirtualKeyboard* GeartownsCore::GetVirtualKeyboard()
+{
+    return m_virtual_keyboard;
+}
+
 INLINE Memory* GeartownsCore::GetMemory()
 {
     return m_memory;

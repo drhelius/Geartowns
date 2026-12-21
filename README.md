@@ -109,6 +109,7 @@ Don't hesitate to report bugs or ask for new features by [opening an issue](http
 - Save states with 5 slots and rewind support.
 - Run-ahead support to reduce input latency.
 - In-game keyboard mapper to bind host keys to the FM Towns keyboard per game.
+- [Virtual keyboard](https://github.com/drhelius/Geartowns/wiki/Keyboard#virtual-keyboard) with gamepad, mouse and touchscreen support, adjustable position and transparency.
 - Video recording to AVI and screenshots.
 - VGM recorder for the YM3438 and RF5C68 sound chips.
 - FMT-402 MIDI card with built-in MT-32 and General MIDI synths, or any MIDI port on the computer.

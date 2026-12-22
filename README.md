@@ -82,7 +82,7 @@ Don't hesitate to report bugs or ask for new features by [opening an issue](http
     <tr>
       <td><strong>RetroArch</strong></td>
       <td>All platforms</td>
-      <td><a href="https://docs.libretro.com/library/geartowns/">Libretro core documentation</a></td>
+      <td><a href="https://github.com/drhelius/Geartowns/wiki/Libretro-Core">Libretro core documentation</a></td>
     </tr>
     <tr>
       <td><strong>Dev Builds</strong></td>

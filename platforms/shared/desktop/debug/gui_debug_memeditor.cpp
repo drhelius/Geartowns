@@ -614,7 +614,9 @@ void MemEditor::DrawGrid()
     const char* text_header = m_options.text_encoding == 0 ? "ASCII" : "SHIFT-JIS";
     float text_width = MAX(character_advance * bytes_per_row, ImGui::CalcTextSize(text_header).x) + 4.0f;
     ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoKeepColumnsVisible;
-    float inner_width = address_width + bytes_per_row * cell_width + text_width + 8.0f;
+    ImVec2 cell_padding(2.0f, 0.0f);
+    float column_spacing = (bytes_per_row + 1) * cell_padding.x * 2.0f;
+    float inner_width = address_width + bytes_per_row * cell_width + text_width + column_spacing;
     float row_height = ImGui::GetTextLineHeight();
     float status_bar_height = ImGui::GetFrameHeightWithSpacing() * 2.0f;
     float scrollbar_size = ImGui::GetStyle().ScrollbarSize;
@@ -651,7 +653,7 @@ void MemEditor::DrawGrid()
     row = m_view_address / bytes_per_row;
     EnsureBuffer(m_view_address, (u32)MIN((u64)(row + m_visible_rows) * bytes_per_row - 1, limit));
 
-    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(2.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, cell_padding);
 
     if (!ImGui::BeginTable("##memory_grid", bytes_per_row + 2, flags, ImVec2(inner_width, 0.0f)))
     {

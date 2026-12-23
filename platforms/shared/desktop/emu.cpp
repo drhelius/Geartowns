@@ -2290,6 +2290,7 @@ static void reset_run_state(void)
     reset_buffers();
     emu_audio_reset();
     rewind_reset();
+    runahead_reset();
 }
 
 static void update_hard_disk_marks(void)

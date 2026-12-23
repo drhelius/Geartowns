@@ -2435,6 +2435,7 @@ static void update_key_map(void)
     if (path == key_map_path)
         return;
 
+    geartowns->GetKeyMapper()->Close();
     key_map_path = path;
 
     if (!key_map->LoadFiles(path.c_str(), NULL, &error))

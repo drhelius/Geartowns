@@ -151,6 +151,7 @@ private:
         u32 static_pairing;
         u32 static_packed;
         bool live_register;
+        bool fpu_idle;
         jit_node* guard;
         u8 guard_count;
         u8 guard_first[4];
@@ -351,6 +352,7 @@ private:
     bool m_i586;
     u32 m_586_pair;
     u8 m_586_agi;
+    bool m_586_fpu_idle;
     u32 m_586_weight;
     u32 m_first_mask;
     u32 m_exit_pair;

@@ -671,7 +671,7 @@ u32 I386::Get586EscapeClocks(const InstructionContext& c, u32& busy) const
 
         if (c.modrm == 0xFA)
         {
-            busy = 70;
+            busy = k_i586_fpu_busy;
             return 1;
         }
 
@@ -947,7 +947,7 @@ u32 I386::Pair586(u32 state, u32 pairing, u32 written, u32 clocks, u32 named, u3
 
 u32 I386::Wait586FPU(u32 start, u32 busy)
 {
-    u64 now = GetTimeStamp() - m_bus_context->synchronized_cycles + start;
+    u64 now = GetTimeStamp() - m_tsc_offset - m_bus_context->synchronized_cycles + start;
     u32 stall = m_586_fpu_free > now ? (u32)MIN(m_586_fpu_free - now, (u64)0xFFFF) : 0;
 
     if (busy != 0)

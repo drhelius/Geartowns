@@ -1293,7 +1293,18 @@ void I386::Serialize(StateSerializer& serializer, int version)
         G_SERIALIZE_ARRAY(serializer, m_msrs, I386_MSR_COUNT);
         G_SERIALIZE(serializer, m_586_pair);
         G_SERIALIZE(serializer, m_586_fraction);
-        G_SERIALIZE(serializer, m_586_fpu_free);
+
+        u64 fpu_free = m_586_fpu_free + m_tsc_offset;
+        G_SERIALIZE(serializer, fpu_free);
+
+        if (serializer.IsLoading())
+        {
+            u64 now = GetTimeStamp() - m_tsc_offset;
+            m_586_fpu_free = fpu_free - m_tsc_offset;
+
+            if (m_586_fpu_free > now && m_586_fpu_free - now > k_i586_fpu_busy)
+                m_586_fpu_free = 0;
+        }
     }
 
     SerializePrefetch(serializer, version);

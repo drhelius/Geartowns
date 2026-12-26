@@ -155,6 +155,7 @@ bool DynarecEmitter::Compile(I386::DynarecBlock& block, u32 available, u32 instr
     m_i586 = m_cpu->m_i586_timing;
     m_586_pair = 0;
     m_586_agi = 0;
+    m_586_fpu_idle = false;
     m_586_weight = 0;
     m_first_mask = 0;
     m_exit_pair = 0;
@@ -1469,12 +1470,16 @@ void DynarecEmitter::Set586Clocks(Instruction& instruction)
     bool jump = loop || (c.two_byte ? (c.opcode2 & 0xF0) == 0x80 : (c.opcode & 0xF0) == 0x70);
     u32 clocks = 0;
     u32 taken = 0;
+    instruction.fpu_idle = m_586_fpu_idle;
 
     if (escape)
     {
         u32 busy = 0;
         clocks = m_cpu->Get586EscapeClocks(c, busy);
         taken = clocks;
+
+        if (!I386::Is586FPUFree(c))
+            m_586_fpu_idle = busy == 0;
     }
     else if (native || kind == k_i586_uv || kind == k_i586_pu)
     {
@@ -4510,7 +4515,7 @@ void DynarecEmitter::EmitX87Load(Instruction& instruction, u32 first_mask)
     jit_andi(DR_T4, DR_T4, 3);
     jit_patch_at(jit_bnei(DR_T4, 3), fallback);
 
-    if (m_i586)
+    if (m_i586 && !instruction.fpu_idle)
     {
         EmitX87Wait(instruction, first_mask);
         jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
@@ -4741,13 +4746,15 @@ u32 DynarecEmitter::GetX87Form(const I386::InstructionContext& c) const
 
 void DynarecEmitter::EmitX87Wait(Instruction& instruction, u32 first_mask)
 {
+    if (instruction.fpu_idle)
+        return;
+
     u32 busy = 0;
     m_cpu->Get586EscapeClocks(instruction.context, busy);
 
+#if __WORDSIZE == 64
     jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_tsc_source));
     jit_ldr(DR_T0, DR_T0);
-    jit_ldxi(DR_T1, DR_CPU, Offset(&m_cpu->m_tsc_offset));
-    jit_addr(DR_T0, DR_T0, DR_T1);
     jit_ldxi(DR_T1, DR_CPU, Offset(&m_cpu->m_bus_context));
     LoadU32(DR_T1, DR_T1, (intptr_t)offsetof(GT_Bus_Access_Context, synchronized_cycles));
     jit_subr(DR_T0, DR_T0, DR_T1);
@@ -4758,6 +4765,8 @@ void DynarecEmitter::EmitX87Wait(Instruction& instruction, u32 first_mask)
     jit_addi(DR_T0, DR_T0, (jit_word_t)instruction.before - (first_mask != 0 ? 1 : 0));
     jit_ldxi(DR_T1, DR_CPU, Offset(&m_cpu->m_586_fpu_free));
     jit_node* free = jit_bler_u(DR_T1, DR_T0);
+#endif
+
     jit_prepare();
     jit_pushargr(DR_CPU);
     jit_pushargi((jit_word_t)instruction.before);
@@ -4765,7 +4774,10 @@ void DynarecEmitter::EmitX87Wait(Instruction& instruction, u32 first_mask)
     jit_pushargi((jit_word_t)busy);
     jit_pushargi((jit_word_t)first_mask);
     jit_finishi((jit_pointer_t)&I386::Dynarec586Wait);
+
+#if __WORDSIZE == 64
     jit_patch(free);
+#endif
 }
 
 bool DynarecEmitter::IsX87Direct(const I386::InstructionContext& c) const

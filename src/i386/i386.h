@@ -2020,6 +2020,7 @@ static const u32 k_i386_cr4_tsd = 0x00000004;
 static const u32 k_i386_cr4_pce = 0x00000100;
 static const u32 k_i386_cr4_writable = 0x0000005F;
 static const u32 k_i586_msr_counter = 0x12;
+static const u32 k_i586_fpu_busy = 70;
 static const u32 k_i586_open = 0x01;
 static const u32 k_i586_push = 0x02;
 static const u32 k_i586_pop = 0x04;

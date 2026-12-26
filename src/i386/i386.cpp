@@ -157,7 +157,6 @@ I386::I386()
     m_game_blocks = false;
     m_game_interrupts = false;
     m_586_fraction = 0;
-    m_586_folded = 0;
     m_586_site_weight = 0;
     m_586_site_mask = 0;
     m_586_fpu_free = 0;

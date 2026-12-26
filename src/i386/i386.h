@@ -1953,7 +1953,6 @@ private:
     bool m_game_interrupts;
     u32 m_586_pair;
     u32 m_586_fraction;
-    u32 m_586_folded;
     u32 m_586_memory_wait;
     u32 m_586_wait;
     u32 m_586_device_wait[GT_BUS_CLASS_COUNT][2];

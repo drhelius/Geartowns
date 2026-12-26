@@ -241,7 +241,7 @@ void I386::LeaveDynarecSite(const DynarecSite& site)
     if (site.written >= 0 && m_i586_timing)
     {
         m_586_pair = site.pair;
-        Fold586To(site.weight_after);
+        m_dynarec_clocks += Fold586Memory(site.weight_after);
     }
 
     for (u32 i = 0; i < site.line_count; i++)

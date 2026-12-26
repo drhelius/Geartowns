@@ -1571,25 +1571,19 @@ void DynarecEmitter::Store586Pair(u32 pair)
     jit_stxi_i(Offset(&m_cpu->m_586_pair), DR_CPU, DR_T0);
 }
 
-void DynarecEmitter::Emit586Fold(u32 weight)
+void DynarecEmitter::Emit586Fold(int clocks, int t1, int t2)
 {
-    intptr_t folded = Offset(&m_cpu->m_586_folded);
-    intptr_t fraction = Offset(&m_cpu->m_586_fraction);
-    intptr_t clock_total = Offset(&m_cpu->m_dynarec_clocks);
+    if (!m_i586 || m_exit_weight == 0)
+        return;
 
-    LoadU32(DR_T0, DR_CPU, folded);
-    LoadU32(DR_T1, DR_CPU, fraction);
-    jit_movi(DR_T2, (jit_word_t)weight);
-    jit_subr(DR_T2, DR_T2, DR_T0);
-    jit_addr(DR_T1, DR_T1, DR_T2);
-    jit_rshi_u(DR_T2, DR_T1, 8);
-    jit_andi(DR_T1, DR_T1, 0xFF);
-    jit_stxi_i(fraction, DR_CPU, DR_T1);
-    LoadU32(DR_T1, DR_CPU, clock_total);
-    jit_addr(DR_T1, DR_T1, DR_T2);
-    jit_stxi_i(clock_total, DR_CPU, DR_T1);
-    jit_movi(DR_T0, 0);
-    jit_stxi_i(folded, DR_CPU, DR_T0);
+    intptr_t fraction = Offset(&m_cpu->m_586_fraction);
+
+    jit_ldxi_i(t1, DR_CPU, fraction);
+    jit_addi(t1, t1, (jit_word_t)m_exit_weight);
+    jit_andi(t2, t1, 0xFF);
+    jit_stxi_i(fraction, DR_CPU, t2);
+    jit_rshi_u(t1, t1, 8);
+    jit_addr(clocks, clocks, t1);
 }
 
 // The base and index clock of the 386 effective address unit, as DecodeOperands counts it
@@ -2708,22 +2702,20 @@ void DynarecEmitter::Exit(int steps, u32 clocks, u32 flags, const BusRun* run)
     if (m_i586 && m_exit_written >= 0)
         Store586Pair(m_exit_pair);
 
-    if (m_i586)
-        Emit586Fold(m_exit_weight);
-
     if (IsValidPointer(run))
     {
         EmitBusLines();
         EmitBusRun(*run, DR_T3);
     }
 
-    jit_movi(JIT_R0, (jit_word_t)flags);
-    jit_movi(JIT_R1, (jit_word_t)steps);
     jit_movi(JIT_R2, (jit_word_t)clocks);
 
     if (IsValidPointer(run) && run->transfer)
         jit_addr(JIT_R2, JIT_R2, DR_T3);
 
+    Emit586Fold(JIT_R2, JIT_R0, JIT_R1);
+    jit_movi(JIT_R0, (jit_word_t)flags);
+    jit_movi(JIT_R1, (jit_word_t)steps);
     jit_movi(DR_T3, (jit_word_t)(uintptr_t)m_cpu->m_dynarec_exit);
     jit_jmpr(DR_T3);
 }
@@ -2738,9 +2730,6 @@ void DynarecEmitter::EmitExitTotals(int steps, u32 clocks, const BusRun* run)
 
     if (m_i586 && m_exit_written >= 0)
         Store586Pair(m_exit_pair);
-
-    if (m_i586)
-        Emit586Fold(m_exit_weight);
 
     if (IsValidPointer(run))
     {
@@ -2766,6 +2755,7 @@ void DynarecEmitter::EmitExitTotals(int steps, u32 clocks, const BusRun* run)
         jit_addr(DR_T1, DR_T1, DR_T4);
     }
 
+    Emit586Fold(DR_T1, DR_T2, DR_T3);
     jit_stxi_i(clock_total, DR_CPU, DR_T1);
 }
 
@@ -2869,9 +2859,6 @@ void DynarecEmitter::ExitTo(u32 target, int steps, u32 clocks, int slot, const B
     if (m_i586 && m_exit_written >= 0)
         Store586Pair(m_exit_pair);
 
-    if (m_i586)
-        Emit586Fold(m_exit_weight);
-
     if (IsValidPointer(run))
     {
         EmitBusLines();
@@ -2893,6 +2880,7 @@ void DynarecEmitter::ExitTo(u32 target, int steps, u32 clocks, int slot, const B
     u64 bus = (u64)(stall > 0 ? stall : 0) * fit->cost + fit->add;
     u32 loop = MIN(fit->exec + (u32)((bus + 0xFFFF) >> 16), m_block->fit_clocks);
 
+    Emit586Fold(DR_T0, DR_T1, DR_T2);
     jit_stxi_i(clock_total, DR_CPU, DR_T0);
     jit_addi(DR_T0, DR_T0, (jit_word_t)loop);
 

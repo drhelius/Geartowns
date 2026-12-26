@@ -367,7 +367,6 @@ I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& contex
                 m_dynarec_clocks = 0;
                 m_dynarec_steps = 0;
                 m_dynarec_dirty = false;
-                m_586_folded = 0;
                 m_dynarec_current = (u32)(block - m_dynarec_blocks);
                 m_step.instruction_completed = true;
                 m_step.end_batch = false;
@@ -1207,8 +1206,10 @@ uintptr_t I386::DynarecStep(I386* cpu, uintptr_t check, uintptr_t native_clocks,
     u16 old_task = cpu->m_state.task_register.selector;
     u32 level = cpu->m_bus_queue;
 
+    u32 folded = (u32)memory & 0x7FFFFFFFU;
+
     if (i486 && cpu->m_i586_timing)
-        cpu->Fold586To((u32)memory & 0x7FFFFFFFU);
+        cpu->m_dynarec_clocks += cpu->Fold586Memory(folded);
 
     if (settle != 0)
     {
@@ -1258,9 +1259,14 @@ uintptr_t I386::DynarecStep(I386* cpu, uintptr_t check, uintptr_t native_clocks,
     if (unlikely(cpu->m_state.interrupt_shadow_steps > 0) && step.instruction_completed)
         cpu->CountInterruptShadow();
 
-    if (i486 && cpu->m_i586_timing && ((u32)memory & 0x80000000U) != 0)
-        cpu->m_586_folded += ((u32)pairing < k_i586_checked ? ((u32)packed >> 24) & 0xF : Get586Accesses(cpu->m_instruction)) *
-            cpu->m_586_memory_wait;
+    if (i486 && cpu->m_i586_timing)
+    {
+        if (((u32)memory & 0x80000000U) != 0)
+            folded += ((u32)pairing < k_i586_checked ? ((u32)packed >> 24) & 0xF : Get586Accesses(cpu->m_instruction)) *
+                cpu->m_586_memory_wait;
+
+        cpu->m_586_fraction -= folded;
+    }
 
     cpu->m_dynarec_clocks += (u32)step.clocks - (u32)native_clocks;
 
@@ -1333,10 +1339,8 @@ bool I386::Pairs586Entry(const DynarecBlock& block)
 
 void I386::Fold586To(u32 weight)
 {
-    m_586_fraction += weight - m_586_folded;
-    m_dynarec_clocks += m_586_fraction >> 8;
-    m_586_fraction &= 0xFF;
-    m_586_folded = weight;
+    m_dynarec_clocks += Fold586Memory(weight);
+    m_586_fraction -= weight;
 }
 
 // The clocks to a check with the bus time pending there, as the run before it reaches it from the current queue level,

@@ -164,7 +164,7 @@ private:
     void Set486Clocks(Instruction& instruction);
     void Set586Clocks(Instruction& instruction);
     void Store586Pair(u32 pair);
-    void Emit586Fold(u32 weight);
+    void Emit586Fold(int clocks, int t1, int t2);
     bool CanCarry(int width) const;
     u8 GetOperandSegment(const I386::InstructionContext& c) const;
     bool UsesStackBase(const I386::InstructionContext& c) const;

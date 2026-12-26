@@ -964,6 +964,10 @@ private:
         u32 call_next_eip;
         DynarecLink link[3];
         u32 incoming;
+        const TLBEntry* page_tlb;
+        const u8* page_host;
+        u32 page_linear;
+        u32 page_physical;
         const u8* page_window;
         u32 page_window_eip;
         u32 page_window_size;

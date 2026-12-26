@@ -221,7 +221,7 @@ private:
     void EmitLink(jit_node* exit);
     void EmitFallback(Instruction& instruction, int index, int last);
     void Exit(int steps, u32 clocks, u32 flags, const BusRun* run = NULL);
-    void ExitLinked(int steps, u32 clocks, u32 flags, int slot, const BusRun* run, u32 target);
+    void ExitLinked(int steps, u32 clocks, u32 flags, int slot, const BusRun* run);
     void ExitLearned(int steps, u32 clocks, u32 flags, const BusRun* run);
     void EmitExitTotals(int steps, u32 clocks, const BusRun* run);
     void EmitPageLink(jit_node* exit);
@@ -335,8 +335,6 @@ private:
     jit_state* _jit;
     I386::DynarecBlock* m_block;
     jit_node* m_block_start;
-    u32 m_window_eip;
-    u32 m_window_size;
     u8 m_key;
     int m_count;
     jit_node* m_leave;

@@ -160,8 +160,6 @@ bool DynarecEmitter::Compile(I386::DynarecBlock& block, u32 available, u32 instr
     m_exit_pair = 0;
     m_exit_weight = 0;
     m_exit_written = -1;
-    m_window_eip = m_cpu->m_code_window_eip;
-    m_window_size = m_cpu->m_code_window_size;
 
     if (!Decode(available, instruction_limit))
         return false;
@@ -2535,7 +2533,7 @@ void DynarecEmitter::EmitBlock()
                 m_timed && end.kind == DYNAREC_NATIVE ? &end.bus_after : NULL);
         else
             ExitLinked(m_count, end.before + end.clocks, k_dynarec_exit_end, 0,
-                m_timed && end.kind == DYNAREC_NATIVE ? &end.bus_after : NULL, end.context.next_eip);
+                m_timed && end.kind == DYNAREC_NATIVE ? &end.bus_after : NULL);
 
         m_exit_written = -1;
     }
@@ -2733,23 +2731,12 @@ void DynarecEmitter::EmitExitTotals(int steps, u32 clocks, const BusRun* run)
 }
 
 // A static exit to the block at the EIP just stored. Once the dispatcher links the slot, the exit goes straight into
-// that block while the slot's epoch is current and the slice budget covers the block's compiled bound. A target in
-// another page leaves for the dispatcher with paging on, which can't link it
-void DynarecEmitter::ExitLinked(int steps, u32 clocks, u32 flags, int slot, const BusRun* run, u32 target)
+// that block while the slot's epoch is current and the slice budget covers the block's compiled bound
+void DynarecEmitter::ExitLinked(int steps, u32 clocks, u32 flags, int slot, const BusRun* run)
 {
     u32 exit_flags = flags | k_dynarec_exit_link | (slot != 0 ? k_dynarec_exit_slot : 0);
 
     EmitExitTotals(steps, clocks, run);
-
-    if (target - m_window_eip >= m_window_size && (m_key & k_dynarec_key_paging) != 0)
-    {
-        jit_movi(JIT_R0, (jit_word_t)flags);
-        jit_movi(JIT_R1, 0);
-        jit_movi(JIT_R2, 0);
-        jit_movi(DR_T3, (jit_word_t)(uintptr_t)m_cpu->m_dynarec_exit);
-        jit_jmpr(DR_T3);
-        return;
-    }
 
     ColdPath& link = *AddColdPath(DYNAREC_COLD_LINK, NULL);
     link.value = exit_flags;
@@ -2830,7 +2817,7 @@ void DynarecEmitter::ExitTo(u32 target, int steps, u32 clocks, int slot, const B
 {
     if (target != m_block->eip)
     {
-        ExitLinked(steps, clocks, k_dynarec_exit_end, slot, run, target);
+        ExitLinked(steps, clocks, k_dynarec_exit_end, slot, run);
         return;
     }
 
@@ -2953,6 +2940,21 @@ void DynarecEmitter::EmitPageLink(jit_node* exit)
     LoadU32(JIT_R0, DR_CPU, Offset(&m_cpu->m_state.segments[I386_SEGMENT_CS].base));
     jit_node_t* moved = jit_bner(JIT_R1, JIT_R0);
 
+    // With paging the target's page must still be in the TLB, with the host page the privilege level may read. Two
+    // physical pages can share a host page
+    jit_ldxi(DR_T4, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_tlb));
+    jit_node_t* unpaged = jit_beqi(DR_T4, 0);
+    LoadU32(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_linear));
+    LoadU32(JIT_R0, DR_T4, (jit_word_t)offsetof(I386::TLBEntry, linear_page));
+    jit_node_t* replaced = jit_bner(JIT_R1, JIT_R0);
+    jit_ldxi(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_host));
+    jit_ldxi(JIT_R0, DR_T4, (jit_word_t)offsetof(I386::TLBEntry, read_page));
+    jit_node_t* unreadable = jit_bner(JIT_R1, JIT_R0);
+    LoadU32(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_physical));
+    LoadU32(JIT_R0, DR_T4, (jit_word_t)offsetof(I386::TLBEntry, physical_page));
+    jit_node_t* aliased = jit_bner(JIT_R1, JIT_R0);
+    jit_patch(unpaged);
+
     jit_ldxi(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_window));
     jit_stxi(Offset(&m_cpu->m_code_window), DR_CPU, JIT_R1);
     LoadU32(JIT_R1, JIT_R2, (jit_word_t)offsetof(I386::DynarecBlock, page_window_eip));
@@ -2972,6 +2974,9 @@ void DynarecEmitter::EmitPageLink(jit_node* exit)
 
     jit_patch(remapped);
     jit_patch(moved);
+    jit_patch(replaced);
+    jit_patch(unreadable);
+    jit_patch(aliased);
     LoadU32(JIT_R0, DR_T3, (jit_word_t)offsetof(I386::DynarecLink, flags));
     jit_movi(JIT_R1, 0);
     jit_movi(JIT_R2, 0);
@@ -6057,7 +6062,7 @@ void DynarecEmitter::EmitJcc(Instruction& instruction, int index, int condition,
         jit_node_t* jump = jit_bnei(DR_T0, 0);
         StoreEIP(c.next_eip);
         ExitLinked(index + 1, instruction.before + instruction.clocks, k_dynarec_exit_end, 0,
-            m_timed ? &instruction.bus_after : NULL, c.next_eip);
+            m_timed ? &instruction.bus_after : NULL);
         jit_patch(jump);
         StoreTarget(target);
         ExitTo(target, index + 1, instruction.before + instruction.taken_clocks, 1, m_timed ? &instruction.bus_taken : NULL);
@@ -6070,8 +6075,7 @@ void DynarecEmitter::EmitJcc(Instruction& instruction, int index, int condition,
     EmitCondition(DR_T0, DR_T1, condition);
     jit_node_t* taken = jit_bnei(DR_T0, 0);
     StoreEIP(c.next_eip);
-    ExitLinked(index + 1, instruction.before + 3, k_dynarec_exit_end, 0, m_timed ? &instruction.bus_after : NULL,
-        c.next_eip);
+    ExitLinked(index + 1, instruction.before + 3, k_dynarec_exit_end, 0, m_timed ? &instruction.bus_after : NULL);
     jit_patch(taken);
     StoreTarget(target);
 
@@ -6134,7 +6138,7 @@ void DynarecEmitter::EmitLoop(Instruction& instruction, int index, s32 displacem
     const BusRun* run = m_timed ? &next_run : NULL;
 
     if (next_known)
-        ExitLinked(index + 1, instruction.before + next_clocks + next_components, k_dynarec_exit_end, 0, run, c.next_eip);
+        ExitLinked(index + 1, instruction.before + next_clocks + next_components, k_dynarec_exit_end, 0, run);
     else
         Exit(index + 1, instruction.before + next_clocks, k_dynarec_exit_transfer | k_dynarec_exit_end |
             (m_timed ? k_dynarec_exit_prefetch : 0), run);
@@ -6209,7 +6213,7 @@ void DynarecEmitter::EmitCall(Instruction& instruction, int index, int width)
     const BusRun* run = m_timed ? &instruction.bus_taken : NULL;
 
     if (known)
-        ExitLinked(index + 1, instruction.before + instruction.clocks + components, k_dynarec_exit_end, 1, run, target);
+        ExitLinked(index + 1, instruction.before + instruction.clocks + components, k_dynarec_exit_end, 1, run);
     else
         Exit(index + 1, instruction.before + instruction.clocks, k_dynarec_exit_transfer | k_dynarec_exit_end, run);
 }

@@ -351,10 +351,9 @@ I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& contex
             u32 link = m_dynarec_link_block;
             m_dynarec_link_block = k_dynarec_none;
 
-            // The exit of the previous block that led here becomes a jump, into another code window only without
-            // paging, through the stub that checks and opens the window
-            if (link != k_dynarec_none && IsValidPointer(block) &&
-                (m_code_window_eip == m_dynarec_link_window || (m_state.cr0 & 0x80000000U) == 0))
+            // The exit of the previous block that led here becomes a jump, into another code window through the stub
+            // that checks and opens the window
+            if (link != k_dynarec_none && IsValidPointer(block))
                 LinkDynarecBlock(link, m_dynarec_link_slot, (u32)(block - m_dynarec_blocks), m_dynarec_link_flags,
                     m_code_window_eip != m_dynarec_link_window);
 
@@ -736,13 +735,18 @@ NO_INLINE void I386::CompileDynarecBlock(DynarecBlock& block, u32 available)
     }
 }
 
-// Linked blocks share a code window and were compiled for the same CS limit
+// Linked blocks were compiled for the same CS limit
 void I386::LinkDynarecBlock(u32 from, u8 slot, u32 to, u32 flags, bool page)
 {
     DynarecBlock& block = m_dynarec_blocks[from];
     DynarecBlock& next = m_dynarec_blocks[to];
 
     if (block.state != k_dynarec_compiled || block.key != next.key)
+        return;
+
+    u32 linear = m_state.segments[I386_SEGMENT_CS].base + next.eip;
+
+    if (page && GetReadHost(linear, 1) != next.host)
         return;
 
     DynarecLink& link = block.link[slot];
@@ -760,6 +764,17 @@ void I386::LinkDynarecBlock(u32 from, u8 slot, u32 to, u32 flags, bool page)
 
     if (page)
     {
+        next.page_tlb = NULL;
+
+        if ((m_state.cr0 & 0x80000000U) != 0)
+        {
+            const TLBEntry& entry = GetTLBEntry(linear);
+            next.page_tlb = &entry;
+            next.page_host = entry.read_page;
+            next.page_linear = entry.linear_page;
+            next.page_physical = entry.physical_page;
+        }
+
         next.page_window = m_code_window;
         next.page_window_eip = m_code_window_eip;
         next.page_window_size = m_code_window_size;

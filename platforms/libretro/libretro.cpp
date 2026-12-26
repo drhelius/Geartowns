@@ -97,7 +97,7 @@ static s16 audio_buf[GT_AUDIO_BUFFER_SIZE];
 static int audio_sample_count = 0;
 static size_t savestate_size = 0;
 static GT_Machine_Settings machine_settings = { GT_MACHINE_AUTO, GT_MACHINE_AUTO, GT_MACHINE_AUTO, GT_MACHINE_AUTO,
-    GT_MACHINE_AUTO, GT_MACHINE_AUTO };
+    GT_MACHINE_AUTO, GT_MACHINE_AUTO, 0 };
 #if !defined(GT_DISABLE_DYNAREC)
 static int dynarec_option = -1;
 #endif

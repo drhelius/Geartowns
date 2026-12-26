@@ -27,11 +27,7 @@ These MCP Bundles (`.mcpb`) package Geartowns with its MCP server configuration 
       <td><a href="https://github.com/drhelius/Geartowns/releases/download/1.0.15/Geartowns-1.0.15-mcpb-windows-arm64.mcpb">Geartowns-1.0.15-mcpb-windows-arm64.mcpb</a></td>
     </tr>
     <tr>
-      <td rowspan="2"><strong>macOS</strong></td>
-      <td>x64</td>
-      <td><a href="https://github.com/drhelius/Geartowns/releases/download/1.0.15/Geartowns-1.0.15-mcpb-macos-x64.mcpb">Geartowns-1.0.15-mcpb-macos-x64.mcpb</a></td>
-    </tr>
-    <tr>
+      <td><strong>macOS</strong></td>
       <td>ARM64</td>
       <td><a href="https://github.com/drhelius/Geartowns/releases/download/1.0.15/Geartowns-1.0.15-mcpb-macos-arm64.mcpb">Geartowns-1.0.15-mcpb-macos-arm64.mcpb</a></td>
     </tr>

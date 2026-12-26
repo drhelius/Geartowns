@@ -766,7 +766,7 @@ void DynarecEmitter::ComputeLiveness()
         }
         else
         {
-            live_all = instruction.memory || instruction.guard_count != 0 ? k_flags_all :
+            live_all = instruction.memory || instruction.shadow || instruction.guard_count != 0 ? k_flags_all :
                 (u16)((live_all & ~instruction.defs) | instruction.uses);
             live_hot = (u16)((live_hot & ~instruction.defs) | instruction.uses);
         }

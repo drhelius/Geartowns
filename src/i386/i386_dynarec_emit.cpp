@@ -307,8 +307,9 @@ bool DynarecEmitter::Decode(u32 available, u32 instruction_limit)
     block.call_next_eip = 0;
 
     const u8* ram = m_cpu->m_dynarec_ram;
-    bool in_ram = !m_i586 && block.host >= ram && block.host < ram + ((size_t)m_cpu->m_dynarec_page_count << 12);
-    u8* overlaps = in_ram ? &m_cpu->m_dynarec_page_overlaps[(block.host - ram) >> 12] : NULL;
+    bool in_ram = block.host >= ram && block.host < ram + ((size_t)m_cpu->m_dynarec_page_count << 12);
+    u8* overlaps = !m_i586 && in_ram ? &m_cpu->m_dynarec_page_overlaps[(block.host - ram) >> 12] : NULL;
+    u32 crossing = m_i586 && in_ram ? GetCrossingBytes(available) : 0;
     bool counted = false;
 
     while (m_count < limit && position < available && position < k_dynarec_max_bytes &&
@@ -330,7 +331,7 @@ bool DynarecEmitter::Decode(u32 available, u32 instruction_limit)
         }
 
         m_cpu->m_passive_bytes = block.host + position;
-        m_cpu->m_passive_count = MIN(available - position, (u32)GT_I386_MAX_INSTRUCTION_LENGTH);
+        m_cpu->m_passive_count = MIN(available + crossing - position, (u32)GT_I386_MAX_INSTRUCTION_LENGTH);
         m_cpu->m_passive_index = 0;
 
         if (!m_cpu->DecodeInstructionPassive(instruction.context, eip, default32))
@@ -360,6 +361,9 @@ bool DynarecEmitter::Decode(u32 available, u32 instruction_limit)
             Set586Clocks(instruction);
         else if (m_i486)
             Set486Clocks(instruction);
+
+        if (position + length > available && instruction.kind != DYNAREC_NATIVE)
+            break;
 
         if (m_i586 && m_count > 0 && !instruction.ends_block && (instruction.pair_after & (k_i586_open | k_i586_fmul)) != 0 &&
             (m_count + 1 == limit || position + length + GT_I386_MAX_INSTRUCTION_LENGTH > k_dynarec_max_bytes))
@@ -429,8 +433,24 @@ bool DynarecEmitter::Decode(u32 available, u32 instruction_limit)
     }
 
     m_block->watch_eip = block.eip;
-    m_block->watch_length = (u16)position;
+    m_block->watch_length = (u16)MIN(position, available);
+    m_block->eip_limit = block.eip + position - 1;
     return m_count != 0;
+}
+
+// Bytes the last instruction of a page can take from the next one, when nothing can split both pages in memory: paging,
+// video memory, ROM or A20. A guard compares them at each run, so writes to the next page don't need to reach the block
+u32 DynarecEmitter::GetCrossingBytes(u32 available) const
+{
+    size_t offset = (m_block->host - m_cpu->m_dynarec_ram) + available;
+    size_t page = offset >> 12;
+
+    if ((m_block->key & k_dynarec_key_paging) != 0 || (offset & 0xFFF) != 0 || page >= m_cpu->m_dynarec_page_count ||
+        (page & 0xFF) == 0 || (page >= 0xA0 && page < 0x100))
+        return 0;
+
+    s64 rest = m_cpu->m_code_limit - (m_block->eip + available - 1);
+    return (u32)MIN(rest, (s64)GT_I386_MAX_INSTRUCTION_LENGTH - 1);
 }
 
 void DynarecEmitter::SetLiveRegister(Instruction& instruction)
@@ -515,7 +535,15 @@ void DynarecEmitter::SetGuard(Instruction& instruction)
     bool helper = instruction.kind != DYNAREC_NATIVE;
     int run = -1;
 
-    if (offset + length > 0x1000 || !m_cpu->FindDynarecLive(page, offset, length))
+    if (offset + length > 0x1000)
+    {
+        instruction.guard_count = 1;
+        instruction.guard_first[0] = (u8)(0x1000 - offset);
+        instruction.guard_length[0] = (u8)(offset + length - 0x1000);
+        return;
+    }
+
+    if (!m_cpu->FindDynarecLive(page, offset, length))
         return;
 
     for (u32 i = 0; i < length; i++)

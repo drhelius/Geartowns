@@ -159,6 +159,7 @@ private:
     };
 
     bool Decode(u32 available, u32 instruction_limit);
+    u32 GetCrossingBytes(u32 available) const;
     void Classify(Instruction& instruction);
     void SetNative(Instruction& instruction, u32 clocks, bool memory);
     void Set486Clocks(Instruction& instruction);

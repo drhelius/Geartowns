@@ -552,6 +552,9 @@ static u32 Get586StringElement(u8 opcode)
 
 u32 I386::Get586Clocks(const InstructionContext& c, bool taken) const
 {
+    if (m_i686 && Get686Uops(c) != 0)
+        return 0;
+
     const I586_Form& form = Get586Form(c.two_byte, c.two_byte ? c.opcode2 : c.opcode, c.reg);
     bool protected_mode = m_state.execution_mode == I386_MODE_PROTECTED;
 
@@ -635,6 +638,9 @@ u32 I386::Get586EscapeClocks(const InstructionContext& c, u32& busy) const
     u32 divide = precision == 0 ? 19 : precision == 2 ? 33 : 39;
     bool real = m_state.execution_mode != I386_MODE_PROTECTED;
     busy = 0;
+
+    if (m_i686 && Get686Uops(c) != 0)
+        return 0;
 
     if (opcode == 0xD8 || opcode == 0xDC || (opcode == 0xDE && registers))
     {
@@ -723,6 +729,9 @@ u32 I386::Get586EscapeClocks(const InstructionContext& c, u32& busy) const
 
 u32 I386::Get586Pairing(const InstructionContext& c, u32 prefixes) const
 {
+    if (m_i686)
+        return 0;
+
     u32 opcode = c.two_byte ? c.opcode2 : c.opcode;
     const I586_Form& form = Get586Form(c.two_byte, (u8)opcode, c.reg);
     u32 pairing = (u32)form.pairing << 24;
@@ -783,8 +792,11 @@ u32 I386::Get586Pairing(const InstructionContext& c, u32 prefixes) const
     return pairing | flags;
 }
 
-u32 I386::Get586Address(const InstructionContext& c)
+u32 I386::Get586Address(const InstructionContext& c) const
 {
+    if (m_i686)
+        return 0;
+
     int base = Get486Base(c);
     u32 address = base >= 0 ? 1U << base : 0;
 
@@ -804,7 +816,7 @@ u32 I386::Get586Address(const InstructionContext& c)
     return address;
 }
 
-u32 I386::Get586Named(const InstructionContext& c)
+u32 I386::Get586Named(const InstructionContext& c) const
 {
     u32 named = Get586Address(c);
 
@@ -882,8 +894,21 @@ u32 I386::Get586Accesses(const InstructionContext& c)
     }
 }
 
+u32 I386::Get586Weight(const InstructionContext& c, u32 accesses) const
+{
+    return accesses * m_586_memory_wait + (m_i686 ? Get686Weight(c) : 0);
+}
+
+u32 I386::Get586Penalty(bool paired) const
+{
+    return m_i686 ? k_i686_mispredict : (paired ? 4 : 3) + (m_mmx ? 1 : 0);
+}
+
 u32 I386::Count586Prefixes(const InstructionContext& c, u32 prefixes) const
 {
+    if (m_i686)
+        return 0;
+
     if (m_mmx)
     {
         u32 repeat = c.two_byte && c.repeat != 0 && IsMMX(c.opcode2) ? 1 : 0;
@@ -968,8 +993,11 @@ u32 I386::Wait586FPU(u32 start, u32 busy)
     return stall;
 }
 
-bool I386::Is586FPUFree(const InstructionContext& c)
+bool I386::Is586FPUFree(const InstructionContext& c) const
 {
+    if (m_i686)
+        return true;
+
     u8 modrm = c.modrm;
 
     if (c.memory_operand)
@@ -1068,12 +1096,12 @@ void I386::Apply586Clocks(const Static586* known)
     u32 stalls = prefixes + ((m_486_written & address) != 0 ? 1 : 0);
 
     if (jump && taken != Is586Backward(c))
-        stalls += (paired && form.kind == I586_JUMP ? 4 : 3) + (m_mmx ? 1 : 0);
+        stalls += Get586Penalty(paired && form.kind == I586_JUMP);
 
     if (escape && !Is586FPUFree(c))
         stalls += Wait586FPU(m_io_start_cycles, busy);
 
-    stalls += Fold586Memory(accesses * m_586_memory_wait);
+    stalls += Fold586Memory(Get586Weight(c, accesses));
 
     m_486_written = m_step.exception ? 0 : (u8)(paired ? m_486_written | written : written);
     m_586_pair = m_step.exception ? 0 : state & ~k_i586_paired;

@@ -2757,7 +2757,7 @@ void I386::DynarecEscape(I386* cpu, uintptr_t host, uintptr_t form, uintptr_t ei
         c.memory_operand = operation.memory;
         c.operand_size = operation.operand32 ? 4 : 2;
 
-        if (!Is586FPUFree(c))
+        if (!cpu->Is586FPUFree(c))
         {
             u32 busy = 0;
             cpu->Get586EscapeClocks(c, busy);

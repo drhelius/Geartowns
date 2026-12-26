@@ -62,7 +62,7 @@ static const u32 k_dynarec_pressure_threshold = 32;
 // A RAM page whose code keeps being rewritten, or whose data is written very often through its checked path, runs in
 // the interpreter for k_dynarec_cool_periods cooling periods, which gives it its fast writes back
 // Each eviction doubles the next one, up to k_dynarec_max_backoff times, and each run of quiet periods with blocks as
-// long as that cooling halves it again
+// long as that cooling halves it again. The Pentium II, with more instructions per clock, is allowed twice the writes
 static const u8 k_dynarec_hot_rewrites = 16;
 static const u16 k_dynarec_hot_writes = 4096;
 static const u16 k_dynarec_cool_periods = 8;
@@ -943,7 +943,7 @@ void I386::InvalidateDynarecCode(u32 offset, u32 size, bool changed)
         if (m_dynarec_page_live[page] != k_dynarec_live_none && IsDynarecSafeWrite(page, first, last))
             continue;
 
-        if (++m_dynarec_page_writes[page] >= k_dynarec_hot_writes)
+        if (++m_dynarec_page_writes[page] >= (m_i686 ? 2 * k_dynarec_hot_writes : k_dynarec_hot_writes))
         {
             EvictDynarecPage(page);
             continue;
@@ -1262,8 +1262,10 @@ uintptr_t I386::DynarecStep(I386* cpu, uintptr_t check, uintptr_t native_clocks,
     if (i486 && cpu->m_i586_timing)
     {
         if (((u32)memory & 0x80000000U) != 0)
-            folded += ((u32)pairing < k_i586_checked ? ((u32)packed >> 24) & 0xF : Get586Accesses(cpu->m_instruction)) *
-                cpu->m_586_memory_wait;
+        {
+            u32 accesses = (u32)pairing < k_i586_checked ? ((u32)packed >> 24) & 0xF : Get586Accesses(cpu->m_instruction);
+            folded += cpu->Get586Weight(cpu->m_instruction, accesses);
+        }
 
         cpu->m_586_fraction -= folded;
     }

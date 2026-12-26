@@ -789,8 +789,9 @@ void I386::SkipPolling(u16 port, int width)
     for (int i = 0; repeated && i < I386_REG_COUNT; i++)
         repeated = poll.registers[i] == m_state.registers[i].value;
 
-    u32 period = start - poll.start_cycles;
+    u64 period = ((u64)(start - poll.start_cycles) << 8) + m_586_fraction - poll.fraction;
     poll.start_cycles = start;
+    poll.fraction = m_586_fraction;
 
     if (!repeated)
     {
@@ -812,8 +813,9 @@ void I386::SkipPolling(u16 port, int width)
         !IsValidPointer(context.poll_port))
         return;
 
-    u32 count = context.poll_port(context.synchronize_context, port, width) / period;
-    count = start < m_poll_budget ? MIN(count, (m_poll_budget - 1 - start) / period) : 0;
+    u32 idle = context.poll_port(context.synchronize_context, port, width);
+    idle = start < m_poll_budget ? MIN(idle, m_poll_budget - 1 - start) : 0;
+    u32 count = idle != 0 ? (u32)((((u64)idle << 8) + 255 - m_586_fraction) / period) : 0;
 
     if (count == 0)
         return;
@@ -856,12 +858,16 @@ void I386::SkipPolling(u16 port, int width)
     if (!IsPollingLoop(port, steps))
         return;
 
-    m_step.clocks += (u64)count * period;
+    u64 skipped = count * period + m_586_fraction;
+    u32 clocks = (u32)(skipped >> 8);
+    m_step.clocks += clocks;
+    m_586_fraction = (u32)skipped & 0xFF;
     m_poll_steps += count * steps;
-    poll.start_cycles = start + count * period;
+    poll.start_cycles = start + clocks;
+    poll.fraction = m_586_fraction;
 
     if (unlikely(m_debugger_io_checks))
-        TracePoll(port, width, count, count * period);
+        TracePoll(port, width, count, clocks);
 }
 
 // Runs the loop on the current registers: register operands only, no exit taken, one backward branch to the IN

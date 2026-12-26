@@ -36,6 +36,7 @@
 #define I386_BUS_LINES 1024
 #define I386_MSR_COUNT 0x14
 #define I686_MSR_COUNT 53
+#define I686_MSR_LIMIT 0x300
 #define I386_PREFETCH_SIZE 32
 
 class Memory;
@@ -715,6 +716,7 @@ private:
         u32 batch;
         u32 linear;
         u32 start_cycles;
+        u32 fraction;
         u32 registers[I386_REG_COUNT];
         u32 eflags;
         u32 code_eip;
@@ -1323,14 +1325,16 @@ private:
     u32 Get586Clocks(const InstructionContext& c, bool taken) const;
     u32 Get586EscapeClocks(const InstructionContext& c, u32& busy) const;
     u32 Get586Pairing(const InstructionContext& c, u32 prefixes) const;
-    static u32 Get586Named(const InstructionContext& c);
-    static u32 Get586Address(const InstructionContext& c);
+    u32 Get586Named(const InstructionContext& c) const;
+    u32 Get586Address(const InstructionContext& c) const;
     static u32 Get586Accesses(const InstructionContext& c);
+    u32 Get586Weight(const InstructionContext& c, u32 accesses) const;
+    u32 Get586Penalty(bool paired) const;
     u32 Count586Prefixes(const InstructionContext& c, u32 prefixes) const;
     static bool Is586Backward(const InstructionContext& c);
     static u32 Pair586(u32 state, u32 pairing, u32 written, u32 clocks, u32 named, u32& charged);
     u32 Wait586FPU(u32 start, u32 busy);
-    static bool Is586FPUFree(const InstructionContext& c);
+    bool Is586FPUFree(const InstructionContext& c) const;
     u32 Fold586Memory(u32 weight);
     void UpdateBus586(const BusTiming& bus);
     static const I486_Form& Get486Form(const InstructionContext& c, u8& flags);
@@ -1629,6 +1633,8 @@ private:
     bool WriteMSR(u32 index, u64 value);
     void Reset686MSRs();
     static int Get686MSR(u32 index);
+    static u32 Get686Uops(const InstructionContext& c);
+    static u32 Get686Weight(const InstructionContext& c);
     bool Write686MSR(u32 index, u64 value);
 
     bool StoreSystemSelector(InstructionContext& instruction, GT_Bus_Access_Context& context, u16 selector);
@@ -2030,6 +2036,7 @@ static const u32 k_i386_cr4_pce = 0x00000100;
 static const u32 k_i386_cr4_writable = 0x0000005F;
 static const u32 k_i586_msr_counter = 0x12;
 static const u32 k_i686_msr_counter = 0xC1;
+static const u32 k_i686_mispredict = 3;
 static const u32 k_i586_fpu_busy = 70;
 static const u32 k_i586_open = 0x01;
 static const u32 k_i586_push = 0x02;

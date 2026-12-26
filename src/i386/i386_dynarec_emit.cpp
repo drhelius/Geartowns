@@ -175,7 +175,7 @@ bool DynarecEmitter::Compile(I386::DynarecBlock& block, u32 available, u32 instr
     m_i586 = m_cpu->m_i586_timing;
     m_586_pair = 0;
     m_586_agi = 0;
-    m_586_fpu_idle = false;
+    m_586_fpu_idle = m_cpu->m_i686;
     m_x87_rounding = IsValidPointer(m_cpu->m_x87) ? m_cpu->m_x87->GetControlWord() & 0x0F00 : 0;
 
     if (m_x87_rounding != k_dynarec_x87_single && m_x87_rounding != k_dynarec_x87_single_truncated)
@@ -199,7 +199,7 @@ bool DynarecEmitter::Compile(I386::DynarecBlock& block, u32 available, u32 instr
         !first.memory && first.guard_count == 0 ? k_dynarec_shadow_count : k_dynarec_shadow_none;
     block.first_pairing = m_i586 ? m_cpu->Get586Pairing(first.context,
         I386::Count486Prefixes(first.host, first.context.next_eip - first.context.start_eip)) : 0;
-    block.first_named = m_i586 ? (u8)I386::Get586Named(first.context) : 0;
+    block.first_named = m_i586 ? (u8)m_cpu->Get586Named(first.context) : 0;
 
     _jit = jit_new_state();
     EmitBlock();
@@ -382,7 +382,7 @@ bool DynarecEmitter::Decode(u32 available, u32 instruction_limit)
         SetLiveOperands(instruction);
         SetGuard(instruction);
         instruction.before = clocks;
-        instruction.extra_before = extra;
+        instruction.extra_before = extra + (m_i586 ? (instruction.weight_before + 255) >> 8 : 0);
         clocks += instruction.clocks;
 
         if (m_i586 && instruction.kind == DYNAREC_NATIVE)
@@ -394,10 +394,9 @@ bool DynarecEmitter::Decode(u32 available, u32 instruction_limit)
             for (int k = 0; k < GT_BUS_CLASS_COUNT; k++)
                 device = MAX(device, MAX(m_cpu->m_586_device_wait[k][0], m_cpu->m_586_device_wait[k][1]));
 
-            extra += m_count == 0 && I386::Get586Address(c) != 0 ? 1 : 0;
-            extra += (instruction.weight_after - instruction.weight_before + 255) / 256 + (accesses != 0 ? 1 : 0);
+            extra += m_count == 0 && m_cpu->Get586Address(c) != 0 ? 1 : 0;
             extra += instruction.memory ? device * MAX(accesses, 1U) : 0;
-            extra += !c.two_byte && c.opcode >= 0xD8 && c.opcode <= 0xDF ? 160 : 0;
+            extra += !c.two_byte && c.opcode >= 0xD8 && c.opcode <= 0xDF && !instruction.fpu_idle ? 160 : 0;
         }
         // The most a 486 native can add at run time: its misaligned accesses, the AGI clock of a first instruction, a
         // true SETcc condition in a register and a multiplier's clocks, 10 plus its width
@@ -1485,8 +1484,8 @@ void DynarecEmitter::Set586Clocks(Instruction& instruction)
     u32 written = I386::Get486Written(c);
     u32 stall_prefixes = m_cpu->Count586Prefixes(c, prefixes);
     u32 accesses = I386::Get586Accesses(c);
-    u32 named = I386::Get586Named(c);
-    u32 address = I386::Get586Address(c);
+    u32 named = m_cpu->Get586Named(c);
+    u32 address = m_cpu->Get586Address(c);
     bool packs = named <= 0xFF && address <= 0xFF && written <= 0xFF && stall_prefixes <= 0xF && accesses <= 0xF;
     instruction.static_pairing = packs ? pairing : k_i586_unknown;
     instruction.static_packed = named | (address << 8) | (written << 16) | (accesses << 24) | (stall_prefixes << 28);
@@ -1506,7 +1505,7 @@ void DynarecEmitter::Set586Clocks(Instruction& instruction)
         clocks = m_cpu->Get586EscapeClocks(c, busy);
         taken = clocks;
 
-        if (!I386::Is586FPUFree(c))
+        if (!m_cpu->Is586FPUFree(c))
             m_586_fpu_idle = busy == 0;
     }
     else if (native || kind == k_i586_uv || kind == k_i586_pu)
@@ -1544,13 +1543,13 @@ void DynarecEmitter::Set586Clocks(Instruction& instruction)
     I386::Pair586(m_586_pair, pairing, written | implicit, taken, named, charged_taken);
     bool paired = (state & k_i586_paired) != 0;
     u32 stalls = stall_prefixes + (m_count > 0 && (m_586_agi & address) != 0 ? 1 : 0);
-    u32 penalty = (paired && !loop ? 4 : 3) + (m_cpu->m_mmx ? 1 : 0);
+    u32 penalty = m_cpu->Get586Penalty(paired && !loop);
     bool backward = jump && I386::Is586Backward(c);
 
     instruction.pair_before = m_586_pair;
     instruction.pair_after = state & ~k_i586_paired;
     instruction.weight_before = m_586_weight;
-    instruction.weight_after = m_586_weight + (native ? accesses * m_cpu->m_586_memory_wait : 0);
+    instruction.weight_after = m_586_weight + (native ? m_cpu->Get586Weight(c, accesses) : 0);
     instruction.written = (u8)(paired ? m_586_agi | written : written);
 
     if (instruction.live_register)
@@ -2451,7 +2450,7 @@ void DynarecEmitter::EmitBlock()
     // The AGI clock of the first instruction against the one before the block, counted past its last fallback
     int first_base = m_i486 && !m_i586 && m_instructions[0].kind == DYNAREC_NATIVE ?
         I386::Get486Base(m_instructions[0].context) : -1;
-    m_first_mask = m_i586 && m_instructions[0].kind == DYNAREC_NATIVE ? I386::Get586Address(m_instructions[0].context) :
+    m_first_mask = m_i586 && m_instructions[0].kind == DYNAREC_NATIVE ? m_cpu->Get586Address(m_instructions[0].context) :
         first_base >= 0 ? 1U << first_base : 0;
     m_bus_line_check = m_timed && m_cpu->m_bus_code_cost == 0 && m_cpu->m_bus.line_fill != 0;
     m_bus_line_next = 0;
@@ -4747,7 +4746,7 @@ void DynarecEmitter::EmitX87SlowStore(Instruction& instruction, u32 first_mask, 
     site.access = (u32)(GetBusAccessFlags(4, DYNAREC_WRITE) | (m_timed ? 0x80 : 0));
     site.first_mask = m_slow_first_mask;
 
-    if (direct && m_i586 && !I386::Is586FPUFree(c))
+    if (direct && m_i586 && !m_cpu->Is586FPUFree(c))
         EmitX87Wait(instruction, first_mask);
 
     if (direct)

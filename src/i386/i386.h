@@ -1840,7 +1840,7 @@ private:
     u64* m_dynarec_live_maps;
     u32 m_dynarec_live_maps_used;
     u32 m_dynarec_slow_linear;
-    u32 m_dynarec_flags[4][2];
+    u32 m_dynarec_flags[4][3];
     u32 m_dynarec_page_count;
     const u8* m_dynarec_ram;
     u32 m_dynarec_region_generation;

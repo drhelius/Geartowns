@@ -743,8 +743,8 @@ void DynarecEmitter::EmitImmediate(int r, const Instruction& instruction, u32 va
 
 // Flags written by an instruction and overwritten before anything can read them are not computed
 // Exits, helpers and instructions that can run in the interpreter see every flag
-// The flags each native computes. Hot liveness leaves out the fallbacks: a native that can't fall back keeps for them only
-// a record of its operands, from which EmitMaterialize gives those paths the exact flags (live_all)
+// The flags each native computes. Hot liveness leaves out the fallbacks: a native keeps for them only a record of its
+// operands, from which EmitMaterialize gives those paths the exact flags (live_all)
 void DynarecEmitter::ComputeLiveness()
 {
     u16 live_all = k_flags_all;
@@ -775,27 +775,27 @@ void DynarecEmitter::ComputeLiveness()
     AssignFlagSlots();
 }
 
-// Natives without a fallback whose flags DynarecFlags can rebuild: ADD, SUB, CMP and the logic forms on registers and
-// immediates, TEST, INC and DEC of a register, and the shifts and rotates of a register by a constant
+// Natives whose flags DynarecFlags can rebuild: the ALU forms, TEST, NEG, INC, DEC, and the shifts and rotates by a
+// constant or an inline count. One that falls back leaves its block, as the interpreter writes no record
 bool DynarecEmitter::IsDeferrable(const Instruction& instruction) const
 {
     const I386::InstructionContext& c = instruction.context;
     u8 opcode = c.opcode;
 
-    if (instruction.kind != DYNAREC_NATIVE || instruction.memory || instruction.defs == 0 || c.two_byte ||
-        c.memory_operand)
+    if (instruction.kind != DYNAREC_NATIVE || instruction.defs == 0 || c.two_byte)
         return false;
 
-    if (opcode < 0x40 && (opcode & 7) <= 5)
-        return (opcode >> 3) != 2 && (opcode >> 3) != 3;
+    if (opcode < 0x40)
+        return (opcode & 7) <= 5;
 
-    if (opcode >= 0x80 && opcode <= 0x83)
-        return c.reg != 2 && c.reg != 3;
+    if (opcode == 0xC0 || opcode == 0xC1 || opcode == 0xD0 || opcode == 0xD1 || opcode == 0xD3)
+        return c.reg != 2 && c.reg != 3 && (!IsShiftCounted(instruction) || IsInlineShiftCount(instruction));
 
-    if (opcode == 0xC0 || opcode == 0xC1 || opcode == 0xD0 || opcode == 0xD1)
-        return c.reg != 2 && c.reg != 3;
+    if (opcode == 0xF6 || opcode == 0xF7)
+        return c.reg <= 1 || c.reg == 3;
 
-    return (opcode >= 0x40 && opcode <= 0x4F) || opcode == 0x84 || opcode == 0x85 || opcode == 0xA8 || opcode == 0xA9;
+    return opcode <= 0x4F || (opcode >= 0x80 && opcode <= 0x85) || opcode == 0xA8 || opcode == 0xA9 || opcode == 0xFE ||
+        opcode == 0xFF;
 }
 
 // Four records per block. A deferring native takes a slot no earlier one still needs, or computes all its flags
@@ -884,7 +884,7 @@ void DynarecEmitter::EmitMaterialize(int point)
     }
 }
 
-void DynarecEmitter::StoreFlagRecord(const Instruction& instruction, int first, int second)
+void DynarecEmitter::StoreFlagRecord(const Instruction& instruction, int first, int second, int third)
 {
     if (instruction.flags_slot < 0)
         return;
@@ -893,10 +893,14 @@ void DynarecEmitter::StoreFlagRecord(const Instruction& instruction, int first, 
 
     if (second >= 0)
         jit_stxi_i(Offset(&m_cpu->m_dynarec_flags[instruction.flags_slot][1]), DR_CPU, second);
+
+    if (third >= 0)
+        jit_stxi_i(Offset(&m_cpu->m_dynarec_flags[instruction.flags_slot][2]), DR_CPU, third);
 }
 
 uintptr_t DynarecEmitter::GetFlagForm(const Instruction& instruction, u16 bits) const
 {
+    static const u8 k_alu_kinds[8] = { 0, 2, 6, 7, 2, 1, 2, 1 };
     const I386::InstructionContext& c = instruction.context;
     u8 opcode = c.opcode;
     int width = c.operand_size * 8;
@@ -906,24 +910,33 @@ uintptr_t DynarecEmitter::GetFlagForm(const Instruction& instruction, u16 bits) 
 
     if (opcode < 0x40)
     {
-        int alu = opcode >> 3;
-        kind = alu == 0 ? 0 : alu == 5 || alu == 7 ? 1 : 2;
+        kind = k_alu_kinds[opcode >> 3];
         width = (opcode & 1) == 0 ? 8 : width;
     }
     else if (opcode <= 0x4F)
         kind = opcode <= 0x47 ? 3 : 4;
     else if (opcode >= 0x80 && opcode <= 0x83)
     {
-        kind = c.reg == 0 ? 0 : c.reg == 5 || c.reg == 7 ? 1 : 2;
+        kind = k_alu_kinds[c.reg];
         width = opcode == 0x80 || opcode == 0x82 ? 8 : width;
     }
     else if (opcode == 0x84 || opcode == 0xA8)
         width = 8;
-    else if (opcode == 0xC0 || opcode == 0xC1 || opcode == 0xD0 || opcode == 0xD1)
+    else if (opcode == 0xF6 || opcode == 0xF7)
+    {
+        kind = c.reg == 3 ? 1 : 2;
+        width = opcode == 0xF6 ? 8 : width;
+    }
+    else if (opcode == 0xFE || opcode == 0xFF)
+    {
+        kind = c.reg == 0 ? 3 : 4;
+        width = opcode == 0xFE ? 8 : width;
+    }
+    else if (opcode >= 0xC0)
     {
         kind = 5;
         operation = c.reg;
-        count = opcode >= 0xD0 ? 1 : c.immediate & 0x1F;
+        count = IsShiftCounted(instruction) ? 0 : opcode >= 0xD0 ? 1 : c.immediate & 0x1F;
         width = opcode == 0xC0 || opcode == 0xD0 ? 8 : width;
     }
 
@@ -2646,7 +2659,7 @@ void DynarecEmitter::StoreShadow(int steps, int shadow)
 }
 
 // The interpreter runs the instruction from its start when one of its checks fails, then the block goes on after it
-// or leaves
+// or leaves, always when its flags are in a record
 // Timed: the step applies the run so far, then reverts it if the block goes on, as later exits count it all
 void DynarecEmitter::EmitFallback(Instruction& instruction, int index, int last)
 {
@@ -2661,8 +2674,9 @@ void DynarecEmitter::EmitFallback(Instruction& instruction, int index, int last)
         Store586Pair(instruction.pair_before);
 
     m_exit_weight = instruction.weight_after;
+    bool resume = !instruction.ends_block && instruction.deferred == 0;
     const I386::DynarecBusRun* settle = GetSettleRun(instruction);
-    const I386::DynarecBusRun* revert = !instruction.ends_block ? GetAfterRun(instruction) : NULL;
+    const I386::DynarecBusRun* revert = resume ? GetAfterRun(instruction) : NULL;
     CallStep(instruction.next_check, instruction.clocks, instruction.before, settle, revert,
         instruction.weight_before | 0x80000000U, instruction);
 
@@ -2672,9 +2686,13 @@ void DynarecEmitter::EmitFallback(Instruction& instruction, int index, int last)
         return;
     }
 
-    jit_node_t* stop = jit_bnei(JIT_R0, 0);
-    jit_patch_at(jit_jmpi(), instruction.resume);
-    jit_patch(stop);
+    if (resume)
+    {
+        jit_node_t* stop = jit_bnei(JIT_R0, 0);
+        jit_patch_at(jit_jmpi(), instruction.resume);
+        jit_patch(stop);
+    }
+
     Exit(index + 1, instruction.before + instruction.clocks, index == last ? k_dynarec_exit_end : 0);
 }
 
@@ -3870,7 +3888,7 @@ void DynarecEmitter::EmitNative(Instruction& instruction, int index)
             LoadRegister(DR_T1, I386_REG_EAX, test_width);
             EmitImmediate(DR_T2, instruction, c.immediate, test_width, false);
             jit_andr(DR_T1, DR_T1, DR_T2);
-            StoreFlagRecord(instruction, DR_T1, -1);
+            StoreFlagRecord(instruction, DR_T1);
             EmitLogicFlags(instruction, DR_T1, test_width);
             break;
         }
@@ -4049,6 +4067,7 @@ void DynarecEmitter::EmitALU(Instruction& instruction, int operation, int form, 
 
     u16 needed = instruction.live & instruction.defs;
     bool carry = operation == 2 || operation == 3;
+    bool logic = operation == 1 || operation == 4 || operation == 6;
 
     // ADC and SBB take the carry in, and the carry out comes from the bit above the width
     if (carry)
@@ -4056,6 +4075,9 @@ void DynarecEmitter::EmitALU(Instruction& instruction, int operation, int form, 
         LoadU32(DR_T4, DR_CPU, Offset(&m_cpu->m_state.eflags));
         jit_andi(DR_T4, DR_T4, I386_FLAG_CF);
     }
+
+    if (!logic)
+        StoreFlagRecord(instruction, DR_T1, DR_T2, carry ? DR_T4 : -1);
 
     switch (operation)
     {
@@ -4105,15 +4127,13 @@ void DynarecEmitter::EmitALU(Instruction& instruction, int operation, int form, 
 
     Mask(DR_T3, width);
 
-    if (operation == 1 || operation == 4 || operation == 6)
-        StoreFlagRecord(instruction, DR_T3, -1);
-    else
-        StoreFlagRecord(instruction, DR_T1, DR_T2);
+    if (logic)
+        StoreFlagRecord(instruction, DR_T3);
 
     if (needed == 0)
         return;
 
-    if (operation == 1 || operation == 4 || operation == 6)
+    if (logic)
         EmitLogicFlags(instruction, DR_T3, width);
     else
     {
@@ -4155,7 +4175,7 @@ void DynarecEmitter::EmitTest(Instruction& instruction, int width)
 
     LoadRegister(DR_T2, c.reg, width);
     jit_andr(DR_T3, DR_T3, DR_T2);
-    StoreFlagRecord(instruction, DR_T3, -1);
+    StoreFlagRecord(instruction, DR_T3);
     EmitLogicFlags(instruction, DR_T3, width);
 }
 
@@ -4171,7 +4191,7 @@ void DynarecEmitter::EmitIncDecRegister(Instruction& instruction, int index, int
 
     Mask(DR_T3, width);
     StoreRegister(index, width, DR_T3);
-    StoreFlagRecord(instruction, DR_T1, -1);
+    StoreFlagRecord(instruction, DR_T1);
 
     u16 needed = instruction.live & instruction.defs;
 
@@ -4200,6 +4220,7 @@ void DynarecEmitter::EmitIncDecRM(Instruction& instruction, int width, bool decr
 
     Mask(DR_T3, width);
     StoreHost(DR_T0, DR_T3, width, DR_T4);
+    StoreFlagRecord(instruction, DR_T1);
 
     u16 needed = instruction.live & instruction.defs;
 
@@ -4225,6 +4246,7 @@ void DynarecEmitter::EmitGroup3(Instruction& instruction, int width)
     {
         EmitImmediate(DR_T3, instruction, c.immediate, width, false);
         jit_andr(DR_T3, DR_T2, DR_T3);
+        StoreFlagRecord(instruction, DR_T3);
         EmitLogicFlags(instruction, DR_T3, width);
         return;
     }
@@ -4243,10 +4265,13 @@ void DynarecEmitter::EmitGroup3(Instruction& instruction, int width)
 
     u16 needed = instruction.live & instruction.defs;
 
-    if (reg == 3 && needed != 0)
+    if (reg == 3)
     {
         jit_movi(DR_T1, 0);
-        EmitArithmeticFlags(true, DR_T3, DR_T1, DR_T2, DR_T0, DR_T4, width, needed, false);
+        StoreFlagRecord(instruction, DR_T1, DR_T2);
+
+        if (needed != 0)
+            EmitArithmeticFlags(true, DR_T3, DR_T1, DR_T2, DR_T0, DR_T4, width, needed, false);
     }
 }
 
@@ -4287,11 +4312,114 @@ void DynarecEmitter::EmitLeave(Instruction& instruction, int width)
     StoreRegister(I386_REG_EBP, width, DR_T1);
 }
 
+// Shifts by CL or by a live immediate
+bool DynarecEmitter::IsShiftCounted(const Instruction& instruction) const
+{
+    u8 opcode = instruction.context.opcode;
+    return opcode == 0xD2 || opcode == 0xD3 || (instruction.live_operands & k_live_immediate) != 0;
+}
+
+// Doubleword shifts, where the count is below the width, in 64-bit host registers
+bool DynarecEmitter::IsInlineShiftCount(const Instruction& instruction) const
+{
+#if __WORDSIZE == 64
+    const I386::InstructionContext& c = instruction.context;
+    return (c.opcode == 0xC1 || c.opcode == 0xD3) && c.operand_size == 4 && c.reg != 2 && c.reg != 3;
+#else
+    UNUSED(instruction);
+    return false;
+#endif
+}
+
+void DynarecEmitter::EmitInlineShiftCount(Instruction& instruction)
+{
+#if __WORDSIZE == 64
+    const I386::InstructionContext& c = instruction.context;
+    int operation = c.reg;
+    u16 needed = instruction.live & instruction.defs;
+
+    LoadShiftCount(DR_T4, instruction);
+    jit_patch_at(jit_beqi(DR_T4, 0), instruction.fallback);
+
+    if (c.memory_operand)
+    {
+        EmitOperandAddress(instruction, 32, DYNAREC_READ_WRITE);
+        LoadHost(DR_T1, DR_T0, 32);
+    }
+    else
+    {
+        Emit486FirstAGI(DR_T0);
+        LoadRegister(DR_T1, c.rm, 32);
+    }
+
+    // T2 carry, T3 result
+    switch (operation)
+    {
+        case 0:
+            jit_lshr(DR_T3, DR_T1, DR_T4);
+            jit_rshi_u(DR_T2, DR_T3, 32);
+            jit_orr(DR_T3, DR_T3, DR_T2);
+            jit_andi(DR_T2, DR_T3, 1);
+            break;
+        case 1:
+            jit_lshi(DR_T3, DR_T1, 32);
+            jit_orr(DR_T3, DR_T3, DR_T1);
+            jit_rshr_u(DR_T3, DR_T3, DR_T4);
+            jit_rshi_u(DR_T2, DR_T3, 31);
+            jit_andi(DR_T2, DR_T2, 1);
+            break;
+        case 5:
+        case 7:
+            if (operation == 7)
+                jit_extr_i(DR_T3, DR_T1);
+            else
+                jit_movr(DR_T3, DR_T1);
+
+            if ((needed & I386_FLAG_CF) != 0)
+            {
+                jit_lshi(DR_T2, DR_T3, 1);
+                jit_rshr_u(DR_T2, DR_T2, DR_T4);
+                jit_andi(DR_T2, DR_T2, 1);
+            }
+
+            if (operation == 7)
+                jit_rshr(DR_T3, DR_T3, DR_T4);
+            else
+                jit_rshr_u(DR_T3, DR_T3, DR_T4);
+
+            break;
+        default:
+            jit_lshr(DR_T3, DR_T1, DR_T4);
+            jit_rshi_u(DR_T2, DR_T3, 32);
+            jit_andi(DR_T2, DR_T2, 1);
+            break;
+    }
+
+    Mask(DR_T3, 32);
+    StoreFlagRecord(instruction, DR_T1, DR_T4);
+
+    if (c.memory_operand)
+        StoreHost(DR_T0, DR_T3, 32, DR_T4);
+    else
+        StoreRegister(c.rm, 32, DR_T3);
+
+    EmitShiftFlags(operation, 32, needed);
+#else
+    UNUSED(instruction);
+#endif
+}
+
 // Shifts and rotates by CL or by a live count through RotateShift, as OPCodes_Group2 runs them. A count of zero leaves
 // the operand and the flags and falls back before anything is counted
 void DynarecEmitter::EmitShiftCount(Instruction& instruction, int width)
 {
     const I386::InstructionContext& c = instruction.context;
+
+    if (IsInlineShiftCount(instruction))
+    {
+        EmitInlineShiftCount(instruction);
+        return;
+    }
 
     LoadShiftCount(DR_T1, instruction);
     jit_patch_at(jit_beqi(DR_T1, 0), instruction.fallback);
@@ -5997,8 +6125,13 @@ void DynarecEmitter::EmitShift(Instruction& instruction, int width, u32 count)
     else
         StoreRegister(c.rm, width, DR_T3);
 
-    StoreFlagRecord(instruction, DR_T1, -1);
+    StoreFlagRecord(instruction, DR_T1);
+    EmitShiftFlags(operation, width, needed);
+}
 
+// From the carry in T2 and the result in T3
+void DynarecEmitter::EmitShiftFlags(int operation, int width, u16 needed)
+{
     if (needed == 0)
         return;
 

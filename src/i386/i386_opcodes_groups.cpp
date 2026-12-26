@@ -832,7 +832,8 @@ uintptr_t I386::DynarecShift(I386* cpu, uintptr_t value, uintptr_t count, uintpt
 }
 
 // The flags a translated instruction left to its block's cold paths, from its record. form: the kind (add, sub, logic,
-// inc, dec, shift), the width as 8 << bits 3-4, the record's slot, the shift and its count, and the flags it sets
+// inc, dec, shift, adc, sbb), the width as 8 << bits 3-4, the record's slot, the shift and its count, zero for one in
+// the record, and the flags it sets
 void I386::DynarecFlags(I386* cpu, uintptr_t form)
 {
     int width = 8 << ((form >> 3) & 3);
@@ -857,10 +858,19 @@ void I386::DynarecFlags(I386* cpu, uintptr_t form)
         case 4:
             cpu->Sub(record[0], 1, 0, width);
             break;
+        case 6:
+            cpu->Add(record[0], record[1], record[2], width);
+            break;
+        case 7:
+            cpu->Sub(record[0], record[1], record[2], width);
+            break;
         default:
         {
             int operation = (int)((form >> 7) & 7);
             u32 count = (u32)(form >> 10) & 0x1F;
+
+            if (count == 0)
+                count = record[1];
 
             if (width == 8)
                 cpu->RotateShift<8>(record[0], operation, count);

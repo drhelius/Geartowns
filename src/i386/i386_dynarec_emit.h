@@ -177,7 +177,7 @@ private:
     bool IsDeferrable(const Instruction& instruction) const;
     void AssignFlagSlots();
     void EmitMaterialize(int point);
-    void StoreFlagRecord(const Instruction& instruction, int first, int second);
+    void StoreFlagRecord(const Instruction& instruction, int first, int second = -1, int third = -1);
     uintptr_t GetFlagForm(const Instruction& instruction, u16 bits) const;
 
     void ComputeBus();
@@ -273,6 +273,9 @@ private:
     void EmitIncDecRM(Instruction& instruction, int width, bool decrement);
     void EmitGroup3(Instruction& instruction, int width);
     void EmitLeave(Instruction& instruction, int width);
+    bool IsShiftCounted(const Instruction& instruction) const;
+    bool IsInlineShiftCount(const Instruction& instruction) const;
+    void EmitInlineShiftCount(Instruction& instruction);
     void EmitShiftCount(Instruction& instruction, int width);
     bool IsEscapeNative(const I386::InstructionContext& c) const;
     void EmitEscape(Instruction& instruction);
@@ -318,6 +321,7 @@ private:
     void EmitExchange(Instruction& instruction, int width);
     void EmitSETcc(Instruction& instruction);
     void EmitShift(Instruction& instruction, int width, u32 count);
+    void EmitShiftFlags(int operation, int width, u16 needed);
     void EmitDoubleShift(Instruction& instruction, int width, u32 count);
     void EmitPush(Instruction& instruction, int width, int store_width);
     void EmitPop(Instruction& instruction, int index, int width);

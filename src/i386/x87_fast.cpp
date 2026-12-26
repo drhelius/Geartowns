@@ -93,6 +93,7 @@ static inline void FastPack(X87::X87_Register& value, bool sign, s32 exp, u64 si
 {
     value.significand = sig;
     value.sign_exponent = (u16)((sign ? 0x8000 : 0) | exp);
+    value.host = 0;
 }
 
 static inline int FastPrecision(u16 control)
@@ -324,13 +325,14 @@ static bool FastSubtractMagnitudes(const X87::X87_Register& a, const X87::X87_Re
     return FastRound(sign, exp, high, low, precision, mode, result, flags);
 }
 
-bool X87::FastOperate(int operation, const X87_Register& a, const X87_Register& b, X87_Register& result, u32& flags) const
+bool X87::FastOperate(int operation, const X87_Register& a, const X87_Register& b, u16 control, X87_Register& result,
+    u32& flags)
 {
     if (operation >= 6 || !FastPlain(a) || !FastPlain(b))
         return false;
 
-    int precision = FastPrecision(m_state.control);
-    int mode = (m_state.control >> 10) & 3;
+    int precision = FastPrecision(control);
+    int mode = (control >> 10) & 3;
     flags = 0;
 
     if (operation == 1)
@@ -368,6 +370,32 @@ bool X87::FastOperate(int operation, const X87_Register& a, const X87_Register& 
         return FastAddMagnitudes(x, y, sign_x, precision, mode, result, flags);
 
     return FastSubtractMagnitudes(x, y, sign_x, precision, mode, result, flags);
+}
+
+bool X87::IsRoundedUp() const
+{
+    if (m_state.rounding == k_rounding_store)
+    {
+        u32 low = (u32)m_state.rounding_operands[0] & 0x3FFFFFFF;
+        return (low & 0x1FFFFFFF) > 0x10000000 || low == 0x30000000;
+    }
+
+    if ((m_state.rounding & 0x0C00) == 0x0C00)
+        return false;
+
+    X87_Register values[2];
+    X87_Register result;
+    u32 flags = 0;
+
+    for (int i = 0; i < 2; i++)
+    {
+        values[i].significand = m_state.rounding_operands[i];
+        values[i].host = 1;
+        values[i] = FromHost(values[i]);
+    }
+
+    return FastOperate((int)(m_state.rounding & 7) - 1, values[0], values[1], (u16)m_state.rounding, result, flags) &&
+        (flags & k_x87_fast_round_up) != 0;
 }
 
 bool X87::FastCompare(const X87_Register& a, const X87_Register& b, int& relation)

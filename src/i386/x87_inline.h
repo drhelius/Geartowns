@@ -20,11 +20,37 @@
 #ifndef X87_INLINE_H
 #define X87_INLINE_H
 
+#include <stddef.h>
 #include "x87.h"
 
 INLINE X87::X87_State* X87::GetState()
 {
+    Synchronize();
     return &m_state;
+}
+
+INLINE X87::X87_State* X87::GetHostState()
+{
+    return &m_state;
+}
+
+INLINE intptr_t X87::GetStateOffset()
+{
+    return (intptr_t)offsetof(X87, m_state);
+}
+
+INLINE void X87::SettleStatus()
+{
+    if (m_state.rounding != 0)
+    {
+        m_state.status = GetStatusWord();
+        m_state.rounding = 0;
+    }
+}
+
+INLINE u16 X87::GetControlWord() const
+{
+    return m_state.control;
 }
 
 INLINE X87_Flavor X87::GetFlavor() const
@@ -39,7 +65,10 @@ INLINE bool X87::IsErrorPending() const
 
 INLINE u16 X87::GetStatusWord() const
 {
-    return m_state.status;
+    if (m_state.rounding == 0)
+        return m_state.status;
+
+    return (u16)((m_state.status & ~0x0200) | (IsRoundedUp() ? 0x0200 : 0));
 }
 
 INLINE int X87::GetTop() const
@@ -68,14 +97,51 @@ INLINE bool X87::IsEmpty(int index) const
     return GetTag(index) == 3;
 }
 
-INLINE const X87::X87_Register& X87::Read(int index) const
+INLINE X87::X87_Register X87::FromHost(const X87_Register& value)
 {
-    return m_state.registers[(GetTop() + index) & 7];
+    if (value.host == 0)
+        return value;
+
+    X87_Register result;
+    u32 exponent = (u32)(value.significand >> 52) & 0x7FF;
+    result.significand = exponent != 0 ? 0x8000000000000000ULL | (value.significand << 11) : 0;
+    result.sign_exponent = (u16)(((value.significand >> 48) & 0x8000) | (exponent != 0 ? exponent + 16383 - 1023 : 0));
+    result.host = 0;
+    return result;
+}
+
+INLINE void X87::ToHost(X87_Register& value)
+{
+    u32 exponent = (value.sign_exponent & 0x7FFF) - (16383 - 1023);
+    bool zero = (value.sign_exponent & 0x7FFF) == 0 && value.significand == 0;
+
+    if (!zero && (exponent - 1 >= 0x7FE || (value.significand >> 63) == 0 || (value.significand & 0x7FF) != 0))
+        return;
+
+    value.significand = ((u64)(value.sign_exponent & 0x8000) << 48) |
+        (zero ? 0 : ((u64)exponent << 52) | ((value.significand << 1) >> 12));
+    value.host = 1;
+}
+
+INLINE X87::X87_Register X87::Read(int index) const
+{
+    return FromHost(m_state.registers[(GetTop() + index) & 7]);
 }
 
 INLINE void X87::Write(const X87_Register& value, int index)
 {
-    m_state.registers[(GetTop() + index) & 7] = value;
+    X87_Register& target = m_state.registers[(GetTop() + index) & 7];
+    target = value;
+    target.host = 0;
+
+#if defined(X87_HOST_REGISTERS)
+    if (m_flavor == X87_FLAVOR_80486)
+    {
+        ToHost(target);
+        m_state.host |= target.host;
+    }
+#endif
+
     SetTag(index, 0);
 }
 
@@ -100,6 +166,7 @@ INLINE void X87::SetMMXRegister(int index, u64 value)
 {
     m_state.registers[index].significand = value;
     m_state.registers[index].sign_exponent = 0xFFFF;
+    m_state.registers[index].host = 0;
 }
 
 INLINE void X87::SetConditionCodes(u16 codes)

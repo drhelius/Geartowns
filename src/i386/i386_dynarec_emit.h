@@ -288,7 +288,15 @@ private:
     void EmitX87Wait(Instruction& instruction, u32 first_mask);
     bool IsX87Direct(const I386::InstructionContext& c) const;
     void EmitX87Direct(Instruction& instruction, u32 first_mask);
-    void EmitX87DirectCall(Instruction& instruction, u32 first_mask, u8 segment, int host);
+    void EmitX87HostOperand(int target, int r, u32 size, bool integer, jit_node* slow);
+    void LoadX87Exponent(int r, int address);
+    void StoreX87Exponent(int address, int r);
+    void EmitX87HostMark(int address, int base, int temp);
+    void EmitX87HostStore(bool wide, jit_node* slow);
+    bool IsX87HostArithmetic(const I386::InstructionContext& c) const;
+    void EmitX87HostArithmetic(Instruction& instruction, u8 segment, jit_node* slow);
+    void EmitX87HostExact(int operation, jit_node* slow);
+    void EmitX87DirectCall(Instruction& instruction, u8 segment, int host);
     void EmitX87Pointers(const I386::InstructionContext& c, u8 segment);
     void EmitX87Ready(jit_node* fallback);
     void EmitLoadControlWord(Instruction& instruction);
@@ -353,6 +361,8 @@ private:
     u32 m_586_pair;
     u8 m_586_agi;
     bool m_586_fpu_idle;
+    bool m_x87_synchronized;
+    u16 m_x87_rounding;
     u32 m_586_weight;
     u32 m_first_mask;
     u32 m_exit_pair;

@@ -58,6 +58,10 @@
 #include "osd/key_mapper.h"
 #include "osd/virtual_keyboard.h"
 
+#if defined(X87_HOST_REGISTERS)
+#include <fenv.h>
+#endif
+
 static bool discard_state(const char* data, size_t size)
 {
     UNUSED(data);
@@ -412,6 +416,11 @@ void GeartownsCore::RunFrame(u64 frame_start)
         EnterPendingInterrupt(context);
     }
 
+#if defined(X87_HOST_REGISTERS)
+    fenv_t environment;
+    bool restore = fegetenv(&environment) == 0 && fesetenv(FE_DFL_ENV) == 0;
+#endif
+
     while (!IsFrameDone(frame_start))
     {
         u32 slice = m_scheduler->GetSliceClocks(GetFrameLimit(frame_start));
@@ -421,6 +430,11 @@ void GeartownsCore::RunFrame(u64 frame_start)
         I386_Run_Result result = m_i386->RunFor(cycles, context, false, m_pic->IsInterruptPending());
         CompleteSlice(result, context, slice, false);
     }
+
+#if defined(X87_HOST_REGISTERS)
+    if (restore)
+        fesetenv(&environment);
+#endif
 }
 
 void GeartownsCore::RunDebuggerFrame(u64 frame_start, GT_Debug_Run* debug)

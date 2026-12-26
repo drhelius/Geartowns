@@ -104,14 +104,14 @@ static const u16 k_x87_486_d9_clocks[32] =
     242, 311, 244, 289, 19, 94, 3, 3, 84, 313, 85, 291, 29, 31, 241, 241
 };
 
-static const X87::X87_Register k_x87_default_nan = { 0xC000000000000000ULL, 0xFFFF };
-static const X87::X87_Register k_x87_zero = { 0x0000000000000000ULL, 0x0000 };
-static const X87::X87_Register k_x87_one = { 0x8000000000000000ULL, 0x3FFF };
-static const X87::X87_Register k_x87_log2_10 = { 0xD49A784BCD1B8AFEULL, 0x4000 };
-static const X87::X87_Register k_x87_log2_e = { 0xB8AA3B295C17F0BCULL, 0x3FFF };
-static const X87::X87_Register k_x87_pi = { 0xC90FDAA22168C235ULL, 0x4000 };
-static const X87::X87_Register k_x87_log10_2 = { 0x9A209A84FBCFF799ULL, 0x3FFD };
-static const X87::X87_Register k_x87_ln_2 = { 0xB17217F7D1CF79ACULL, 0x3FFE };
+static const X87::X87_Register k_x87_default_nan = { 0xC000000000000000ULL, 0xFFFF, 0 };
+static const X87::X87_Register k_x87_zero = { 0x0000000000000000ULL, 0x0000, 0 };
+static const X87::X87_Register k_x87_one = { 0x8000000000000000ULL, 0x3FFF, 0 };
+static const X87::X87_Register k_x87_log2_10 = { 0xD49A784BCD1B8AFEULL, 0x4000, 0 };
+static const X87::X87_Register k_x87_log2_e = { 0xB8AA3B295C17F0BCULL, 0x3FFF, 0 };
+static const X87::X87_Register k_x87_pi = { 0xC90FDAA22168C235ULL, 0x4000, 0 };
+static const X87::X87_Register k_x87_log10_2 = { 0x9A209A84FBCFF799ULL, 0x3FFD, 0 };
+static const X87::X87_Register k_x87_ln_2 = { 0xB17217F7D1CF79ACULL, 0x3FFE, 0 };
 
 static floatx80 ToFloat(const X87::X87_Register& value)
 {
@@ -126,6 +126,7 @@ static X87::X87_Register FromFloat(const floatx80& value)
     X87::X87_Register result;
     result.significand = value.signif;
     result.sign_exponent = value.signExp;
+    result.host = 0;
     return result;
 }
 
@@ -280,7 +281,7 @@ u16 X87::GetTagWord() const
 
     for (int i = 0; i < X87_REGISTER_COUNT; i++)
     {
-        int value = ((m_state.tag >> (i * 2)) & 3) == 3 ? 3 : TagOf(m_state.registers[i]);
+        int value = ((m_state.tag >> (i * 2)) & 3) == 3 ? 3 : TagOf(FromHost(m_state.registers[i]));
         tag |= (u16)(value << (i * 2));
     }
 
@@ -411,6 +412,8 @@ bool X87::Execute(const X87_Operation& operation, u8* operand)
 
 bool X87::ExecuteDirect(const X87_Operation& operation, u8* operand)
 {
+    SettleStatus();
+
     if (operation.memory)
         return ExecuteMemory(operation, operand);
 
@@ -555,6 +558,8 @@ void X87::LoadState(std::istream& stream)
 
 void X87::Serialize(StateSerializer& serializer)
 {
+    Synchronize();
+
     for (int i = 0; i < X87_REGISTER_COUNT; i++)
     {
         G_SERIALIZE(serializer, m_state.registers[i].significand);
@@ -592,6 +597,19 @@ void X87::Initialize()
         m_state.operand_offset = 0;
         m_state.operand_selector = 0;
     }
+}
+
+void X87::Synchronize()
+{
+    SettleStatus();
+
+    if (m_state.host == 0)
+        return;
+
+    for (int i = 0; i < X87_REGISTER_COUNT; i++)
+        m_state.registers[i] = FromHost(m_state.registers[i]);
+
+    m_state.host = 0;
 }
 
 void X87::UpdatePointers(const X87_Operation& operation)
@@ -984,7 +1002,7 @@ void X87::Arithmetic(int operation, int destination, int source, bool pop)
     X87_Register result;
     u32 flags = 0;
 
-    if (!FastOperate(operation, Read(destination), Read(source), result, flags))
+    if (!FastOperate(operation, Read(destination), Read(source), m_state.control, result, flags))
     {
         softfloat_status_t status = MakeStatus(m_state.control, false);
         result = FromFloat(Operate(operation, ToFloat(Read(destination)), ToFloat(Read(source)), status));
@@ -1014,7 +1032,7 @@ void X87::ArithmeticReal(int operation, u32 size, const u8* operand)
     X87_Register fast;
     u32 flags = 0;
 
-    if (!FastLoadReal(size, operand, value) || !FastOperate(operation, Read(0), value, fast, flags))
+    if (!FastLoadReal(size, operand, value) || !FastOperate(operation, Read(0), value, m_state.control, fast, flags))
     {
         softfloat_status_t status = MakeStatus(m_state.control, false);
         floatx80 a = ToFloat(Read(0));
@@ -1046,7 +1064,7 @@ void X87::ArithmeticInteger(int operation, s32 value)
     u32 flags = 0;
     FastLoadInteger(value, operand);
 
-    if (!FastOperate(operation, Read(0), operand, result, flags))
+    if (!FastOperate(operation, Read(0), operand, m_state.control, result, flags))
     {
         softfloat_status_t status = MakeStatus(m_state.control, false);
         result = FromFloat(Operate(operation, ToFloat(Read(0)), i32_to_extF80(value), status));
@@ -1277,6 +1295,7 @@ void X87::LoadExtended(const u8* operand)
     X87_Register value;
     value.significand = read_u64_le(operand);
     value.sign_exponent = read_u16_le(operand + 8);
+    value.host = 0;
     Push();
     Write(value, 0);
 }
@@ -1904,5 +1923,6 @@ void X87::Restore(const u8* buffer, bool protected_mode, bool operand32)
         X87_Register& value = m_state.registers[(GetTop() + i) & 7];
         value.significand = read_u64_le(buffer + offset + i * 10);
         value.sign_exponent = read_u16_le(buffer + offset + i * 10 + 8);
+        value.host = 0;
     }
 }

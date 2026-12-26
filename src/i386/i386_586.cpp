@@ -619,7 +619,7 @@ u32 I386::Get586EscapeClocks(const InstructionContext& c, u32& busy) const
     u8 opcode = c.opcode;
     u8 reg = (c.modrm >> 3) & 7;
     bool registers = c.modrm >= 0xC0;
-    u32 precision = IsValidPointer(m_x87) ? (m_x87->GetState()->control >> 8) & 3 : 3;
+    u32 precision = IsValidPointer(m_x87) ? (m_x87->GetControlWord() >> 8) & 3 : 3;
     u32 divide = precision == 0 ? 19 : precision == 2 ? 33 : 39;
     bool real = m_state.execution_mode != I386_MODE_PROTECTED;
     busy = 0;

@@ -2668,6 +2668,16 @@ void I386::Dynarec586Wait(I386* cpu, uintptr_t before, uintptr_t weight, uintptr
     cpu->m_dynarec_clocks += cpu->Wait586FPU(cpu->m_io_start_cycles, (u32)busy);
 }
 
+void I386::DynarecX87Settle(I386* cpu)
+{
+    cpu->m_x87->SettleStatus();
+}
+
+void I386::DynarecX87Synchronize(I386* cpu)
+{
+    cpu->m_x87->Synchronize();
+}
+
 void I386::DynarecX87Direct(I386* cpu, uintptr_t host, uintptr_t form)
 {
     X87_Operation operation = {};
@@ -2689,13 +2699,13 @@ uintptr_t I386::DynarecX87SlowStore(I386* cpu, uintptr_t form, uintptr_t site)
     operation.operand32 = (form & (1 << 17)) != 0;
     operation.protected_mode = (form & (1 << 18)) != 0;
 
-    X87::X87_State saved = *cpu->m_x87->GetState();
+    X87::X87_State saved = *cpu->m_x87->GetHostState();
     u8 operand[4] = { 0, 0, 0, 0 };
     cpu->m_x87->ExecuteDirect(operation, operand);
     uintptr_t result = DynarecSlowStore<i486, queued>(cpu, read_u32_le(operand), site);
 
     if (result == 2)
-        *cpu->m_x87->GetState() = saved;
+        *cpu->m_x87->GetHostState() = saved;
 
     return result;
 }

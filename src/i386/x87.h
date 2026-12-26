@@ -22,8 +22,14 @@
 
 #include <iostream>
 #include "../common/common.h"
+#include "dynarec_platform.h"
 
 #define X87_REGISTER_COUNT 8
+
+#if (defined(__aarch64__) || defined(_M_ARM64) || defined(__x86_64__) || defined(_M_X64)) && \
+    !defined(__AARCH64EB__) && !defined(GT_DISABLE_DYNAREC)
+#define X87_HOST_REGISTERS
+#endif
 
 enum X87_Flavor
 {
@@ -53,6 +59,7 @@ public:
     {
         u64 significand;
         u16 sign_exponent;
+        u16 host;
     };
 
     struct X87_State
@@ -66,7 +73,12 @@ public:
         u16 instruction_selector;
         u32 operand_offset;
         u16 operand_selector;
+        u32 host;
+        u32 rounding;
+        u64 rounding_operands[2];
     };
+
+    static const u32 k_rounding_store = 8;
 
 public:
     X87();
@@ -74,6 +86,11 @@ public:
     void Init(X87_Flavor flavor);
     void Reset();
     X87_State* GetState();
+    X87_State* GetHostState();
+    static intptr_t GetStateOffset();
+    void Synchronize();
+    void SettleStatus();
+    u16 GetControlWord() const;
     X87_Flavor GetFlavor() const;
     bool IsErrorPending() const;
     u16 GetStatusWord() const;
@@ -109,7 +126,10 @@ private:
     int GetTag(int index) const;
     void SetTag(int index, int tag);
     bool IsEmpty(int index) const;
-    const X87_Register& Read(int index) const;
+    X87_Register Read(int index) const;
+    static X87_Register FromHost(const X87_Register& value);
+    static void ToHost(X87_Register& value);
+    bool IsRoundedUp() const;
     void Write(const X87_Register& value, int index);
     void Push();
     void Pop();
@@ -121,7 +141,8 @@ private:
     void StackUnderflow(int index, bool pop);
     void UpdateErrorSummary();
 
-    bool FastOperate(int operation, const X87_Register& a, const X87_Register& b, X87_Register& result, u32& flags) const;
+    static bool FastOperate(int operation, const X87_Register& a, const X87_Register& b, u16 control,
+        X87_Register& result, u32& flags);
     static bool FastCompare(const X87_Register& a, const X87_Register& b, int& relation);
     static bool FastLoadReal(u32 size, const u8* operand, X87_Register& value);
     static void FastLoadInteger(s32 value, X87_Register& result);

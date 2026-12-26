@@ -49,6 +49,26 @@ static const bool k_dynarec_x87_moves = false;
 #define DR_X1 DR_T4
 #endif
 
+#if defined(X87_HOST_REGISTERS)
+static const bool k_dynarec_x87_host = k_dynarec_x87_moves;
+#else
+static const bool k_dynarec_x87_host = false;
+#endif
+
+#if defined(__aarch64__)
+#define DR_F0 _V0
+#define DR_F1 _V1
+#else
+#define DR_F0 JIT_F0
+#define DR_F1 JIT_F1
+#endif
+
+static const jit_word_t k_dynarec_x87_mode_mask = 0x00A00F3F;
+static const jit_word_t k_dynarec_x87_mode = 0x0020003F;
+static const u16 k_dynarec_x87_double = 0x0200;
+static const u16 k_dynarec_x87_single = 0x0000;
+static const u16 k_dynarec_x87_single_truncated = 0x0C00;
+
 static const int k_dynarec_max_instructions = 64;
 static const u8 k_dynarec_overlaps = 4;
 static const u32 k_dynarec_max_bytes = 256;
@@ -156,6 +176,12 @@ bool DynarecEmitter::Compile(I386::DynarecBlock& block, u32 available, u32 instr
     m_586_pair = 0;
     m_586_agi = 0;
     m_586_fpu_idle = false;
+    m_x87_rounding = IsValidPointer(m_cpu->m_x87) ? m_cpu->m_x87->GetControlWord() & 0x0F00 : 0;
+
+    if (m_x87_rounding != k_dynarec_x87_single && m_x87_rounding != k_dynarec_x87_single_truncated)
+        m_x87_rounding = k_dynarec_x87_double;
+
+    m_x87_synchronized = false;
     m_586_weight = 0;
     m_first_mask = 0;
     m_exit_pair = 0;
@@ -2437,6 +2463,8 @@ void DynarecEmitter::EmitBlock()
     for (int i = 0; i < m_count; i++)
     {
         Instruction& instruction = m_instructions[i];
+        const I386::InstructionContext& context = instruction.context;
+        m_x87_synchronized &= context.two_byte || context.opcode < 0xD8 || context.opcode > 0xDF;
         m_bus_code_row = instruction.bus_code_row;
         m_bus_next_check = instruction.next_check;
         SetBusLines(instruction.context);
@@ -4440,7 +4468,7 @@ bool DynarecEmitter::IsX87Load(const I386::InstructionContext& c) const
 void DynarecEmitter::EmitX87Load(Instruction& instruction, u32 first_mask)
 {
     const I386::InstructionContext& c = instruction.context;
-    intptr_t state = (intptr_t)((const u8*)m_cpu->m_x87->GetState() - (const u8*)m_cpu->m_x87);
+    intptr_t state = X87::GetStateOffset();
     intptr_t status = state + (intptr_t)offsetof(X87::X87_State, status);
     intptr_t tag = state + (intptr_t)offsetof(X87::X87_State, tag);
     intptr_t significand = (intptr_t)offsetof(X87::X87_Register, significand);
@@ -4457,7 +4485,9 @@ void DynarecEmitter::EmitX87Load(Instruction& instruction, u32 first_mask)
 
     jit_node* zero = NULL;
 
-    if (integer)
+    if (k_dynarec_x87_host)
+        EmitX87HostOperand(DR_X0, DR_T4, size, integer, fallback);
+    else if (integer)
     {
         if (size == 2)
             jit_extr_s(DR_T4, DR_T4);
@@ -4501,7 +4531,8 @@ void DynarecEmitter::EmitX87Load(Instruction& instruction, u32 first_mask)
         jit_orr(DR_X0, DR_X0, DR_T1);
     }
 
-    jit_patch(zero);
+    if (IsValidPointer(zero))
+        jit_patch(zero);
 
     jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
     jit_ldxi_us(DR_T1, DR_T0, status);
@@ -4538,7 +4569,12 @@ void DynarecEmitter::EmitX87Load(Instruction& instruction, u32 first_mask)
     jit_stxi_s(tag, DR_T0, DR_T3);
     EmitX87Address(DR_T4, DR_T0, DR_T2);
     jit_stxi(significand, DR_T4, DR_X0);
-    jit_stxi_s(exponent, DR_T4, DR_X1);
+
+    if (k_dynarec_x87_host)
+        EmitX87HostMark(DR_T4, DR_T0, DR_T1);
+    else
+        jit_stxi_s(exponent, DR_T4, DR_X1);
+
     jit_movi(DR_T1, (jit_word_t)(((c.opcode & 7) << 8) | c.modrm));
     jit_stxi_s(state + (intptr_t)offsetof(X87::X87_State, opcode), DR_T0, DR_T1);
     jit_ldxi_us(DR_T1, DR_CPU, Offset(&m_cpu->m_state.segments[I386_SEGMENT_CS].selector));
@@ -4568,7 +4604,7 @@ bool DynarecEmitter::IsX87Store(const I386::InstructionContext& c) const
 void DynarecEmitter::EmitX87Store(Instruction& instruction, u32 first_mask)
 {
     const I386::InstructionContext& c = instruction.context;
-    intptr_t state = (intptr_t)((const u8*)m_cpu->m_x87->GetState() - (const u8*)m_cpu->m_x87);
+    intptr_t state = X87::GetStateOffset();
     intptr_t status = state + (intptr_t)offsetof(X87::X87_State, status);
     intptr_t tag = state + (intptr_t)offsetof(X87::X87_State, tag);
     intptr_t significand = (intptr_t)offsetof(X87::X87_Register, significand);
@@ -4597,27 +4633,33 @@ void DynarecEmitter::EmitX87Store(Instruction& instruction, u32 first_mask)
     jit_patch_at(jit_beqi(DR_T4, 3), slow);
     EmitX87Address(DR_T4, DR_T0, DR_T2);
     jit_ldxi(DR_X0, DR_T4, significand);
-    jit_ldxi_us(DR_X1, DR_T4, exponent);
 
-    jit_andi(DR_T4, DR_X1, 0x7FFF);
-    jit_andi(DR_X1, DR_X1, 0x8000);
-    jit_lshi(DR_X1, DR_X1, wide ? 48 : 16);
-    jit_node* nonzero = jit_bnei(DR_T4, 0);
-    jit_patch_at(jit_bnei(DR_X0, 0), slow);
-    jit_node* zero = jit_jmpi();
-    jit_patch(nonzero);
-    jit_patch_at(jit_bgei(DR_X0, 0), slow);
-    jit_subi(DR_T4, DR_T4, bias);
-    jit_patch_at(jit_blei(DR_T4, 0), slow);
-    jit_patch_at(jit_bgti(DR_T4, largest), slow);
-    jit_andi(DR_T0, DR_X0, (jit_word_t)((1ULL << (63 - mantissa_bits)) - 1));
-    jit_patch_at(jit_bnei(DR_T0, 0), slow);
-    jit_lshi(DR_T4, DR_T4, mantissa_bits);
-    jit_orr(DR_X1, DR_X1, DR_T4);
-    jit_lshi(DR_X0, DR_X0, 1);
-    jit_rshi_u(DR_X0, DR_X0, 64 - mantissa_bits);
-    jit_orr(DR_X1, DR_X1, DR_X0);
-    jit_patch(zero);
+    if (k_dynarec_x87_host)
+        EmitX87HostStore(wide, slow);
+    else
+    {
+        jit_ldxi_us(DR_X1, DR_T4, exponent);
+
+        jit_andi(DR_T4, DR_X1, 0x7FFF);
+        jit_andi(DR_X1, DR_X1, 0x8000);
+        jit_lshi(DR_X1, DR_X1, wide ? 48 : 16);
+        jit_node* nonzero = jit_bnei(DR_T4, 0);
+        jit_patch_at(jit_bnei(DR_X0, 0), slow);
+        jit_node* zero = jit_jmpi();
+        jit_patch(nonzero);
+        jit_patch_at(jit_bgei(DR_X0, 0), slow);
+        jit_subi(DR_T4, DR_T4, bias);
+        jit_patch_at(jit_blei(DR_T4, 0), slow);
+        jit_patch_at(jit_bgti(DR_T4, largest), slow);
+        jit_andi(DR_T0, DR_X0, (jit_word_t)((1ULL << (63 - mantissa_bits)) - 1));
+        jit_patch_at(jit_bnei(DR_T0, 0), slow);
+        jit_lshi(DR_T4, DR_T4, mantissa_bits);
+        jit_orr(DR_X1, DR_X1, DR_T4);
+        jit_lshi(DR_X0, DR_X0, 1);
+        jit_rshi_u(DR_X0, DR_X0, 64 - mantissa_bits);
+        jit_orr(DR_X1, DR_X1, DR_X0);
+        jit_patch(zero);
+    }
 
     if (m_i586)
         EmitX87Wait(instruction, first_mask);
@@ -4644,7 +4686,10 @@ void DynarecEmitter::EmitX87Store(Instruction& instruction, u32 first_mask)
         jit_patch(host);
     }
 
-    EmitX87DirectCall(instruction, first_mask, segment, 3);
+    if (m_i586)
+        EmitX87Wait(instruction, first_mask);
+
+    EmitX87DirectCall(instruction, segment, 3);
 
     if (slow_store)
     {
@@ -4658,12 +4703,20 @@ void DynarecEmitter::EmitX87Store(Instruction& instruction, u32 first_mask)
 
 void DynarecEmitter::EmitX87StoreState(const I386::InstructionContext& c, u8 segment)
 {
-    intptr_t state = (intptr_t)((const u8*)m_cpu->m_x87->GetState() - (const u8*)m_cpu->m_x87);
+    intptr_t state = X87::GetStateOffset();
     intptr_t status = state + (intptr_t)offsetof(X87::X87_State, status);
     intptr_t tag = state + (intptr_t)offsetof(X87::X87_State, tag);
     bool pop = c.reg == 3;
 
     jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
+
+    if (k_dynarec_x87_host)
+    {
+        jit_stxi(state + (intptr_t)offsetof(X87::X87_State, rounding_operands), DR_T0, DR_X0);
+        jit_movi(DR_T1, c.opcode == 0xD9 ? (jit_word_t)X87::k_rounding_store : 0);
+        jit_stxi_i(state + (intptr_t)offsetof(X87::X87_State, rounding), DR_T0, DR_T1);
+    }
+
     jit_ldxi_us(DR_T1, DR_T0, status);
     jit_andi(DR_T1, DR_T1, ~0x0200);
 
@@ -4818,16 +4871,301 @@ void DynarecEmitter::EmitX87Direct(Instruction& instruction, u32 first_mask)
         StoreTemp(1, DR_T0);
     }
 
-    EmitX87DirectCall(instruction, first_mask, segment, 1);
-}
-
-void DynarecEmitter::EmitX87DirectCall(Instruction& instruction, u32 first_mask, u8 segment, int host)
-{
-    const I386::InstructionContext& c = instruction.context;
-
-    if (m_i586 && !I386::Is586FPUFree(c))
+    if (m_i586)
         EmitX87Wait(instruction, first_mask);
 
+    if (!k_dynarec_x87_host || !IsX87HostArithmetic(c))
+    {
+        EmitX87DirectCall(instruction, segment, 1);
+        return;
+    }
+
+    jit_node* slow = jit_forward();
+    jit_node* done = jit_forward();
+    EmitX87HostArithmetic(instruction, segment, slow);
+    jit_patch_at(jit_jmpi(), done);
+    jit_link(slow);
+    EmitX87DirectCall(instruction, segment, 1);
+    jit_link(done);
+}
+
+void DynarecEmitter::EmitX87HostOperand(int target, int r, u32 size, bool integer, jit_node* slow)
+{
+#if __WORDSIZE == 64
+    if (integer)
+    {
+        if (size == 2)
+            jit_extr_s(r, r);
+        else
+            jit_extr_i(r, r);
+
+        jit_extr_d(DR_F1, r);
+        jit_movr_d_w(target, DR_F1);
+        return;
+    }
+
+    jit_rshi_u(DR_T2, r, size == 8 ? 52 : 23);
+    jit_andi(DR_T2, DR_T2, size == 8 ? 0x7FF : 0xFF);
+    jit_subi(DR_T2, DR_T2, 1);
+    jit_node* normal = jit_blti_u(DR_T2, size == 8 ? 0x7FE : 0xFE);
+    jit_lshi(DR_T1, r, size == 8 ? 1 : 33);
+    jit_patch_at(jit_bnei(DR_T1, 0), slow);
+    jit_patch(normal);
+
+    if (size == 8)
+        jit_movr(target, r);
+    else
+    {
+        jit_movr_w_f(DR_F1, r);
+        jit_extr_f_d(DR_F1, DR_F1);
+        jit_movr_d_w(target, DR_F1);
+    }
+#else
+    UNUSED(target);
+    UNUSED(r);
+    UNUSED(size);
+    UNUSED(integer);
+    UNUSED(slow);
+#endif
+}
+
+void DynarecEmitter::EmitX87HostMark(int address, int base, int temp)
+{
+    jit_movi(temp, 0x10000);
+    jit_stxi_i((intptr_t)offsetof(X87::X87_Register, sign_exponent), address, temp);
+    jit_stxi_i(X87::GetStateOffset() + (intptr_t)offsetof(X87::X87_State, host), base, temp);
+    jit_movi(temp, 0);
+    jit_stxi_i(X87::GetStateOffset() + (intptr_t)offsetof(X87::X87_State, rounding), base, temp);
+}
+
+void DynarecEmitter::EmitX87HostStore(bool wide, jit_node* slow)
+{
+#if __WORDSIZE == 64
+    jit_ldxi_us(DR_T1, DR_T4, (intptr_t)offsetof(X87::X87_Register, host));
+    jit_patch_at(jit_beqi(DR_T1, 0), slow);
+
+    if (wide)
+    {
+        jit_movr(DR_X1, DR_X0);
+        return;
+    }
+
+    jit_rshi_u(DR_T1, DR_X0, 52);
+    jit_andi(DR_T1, DR_T1, 0x7FF);
+    jit_subi(DR_T1, DR_T1, 1023 - 126);
+    jit_node* normal = jit_blti_u(DR_T1, 253);
+    jit_lshi(DR_T1, DR_X0, 1);
+    jit_patch_at(jit_bnei(DR_T1, 0), slow);
+    jit_patch(normal);
+    jit_andi(DR_T1, DR_X0, 0x1FFFFFFF);
+    jit_node* exact = jit_beqi(DR_T1, 0);
+    LoadU32(DR_T1, DR_T0, X87::GetStateOffset() + (intptr_t)offsetof(X87::X87_State, control));
+    jit_andi(DR_T1, DR_T1, k_dynarec_x87_mode_mask & ~0x0300);
+    jit_patch_at(jit_bnei(DR_T1, k_dynarec_x87_mode), slow);
+    jit_patch(exact);
+    jit_movr_w_d(DR_F0, DR_X0);
+    jit_extr_d_f(DR_F0, DR_F0);
+    jit_movr_f_w(DR_X1, DR_F0);
+    jit_extr_ui(DR_X1, DR_X1);
+#else
+    UNUSED(wide);
+    UNUSED(slow);
+#endif
+}
+
+bool DynarecEmitter::IsX87HostArithmetic(const I386::InstructionContext& c) const
+{
+    int operation = (c.modrm >> 3) & 7;
+
+    return (operation == 0 || operation == 1 || operation == 4 || operation == 5) &&
+        (c.opcode == 0xD8 || c.opcode == 0xDC || (c.opcode == 0xDE && !c.memory_operand));
+}
+
+void DynarecEmitter::EmitX87HostArithmetic(Instruction& instruction, u8 segment, jit_node* slow)
+{
+#if __WORDSIZE == 64
+    const I386::InstructionContext& c = instruction.context;
+    intptr_t state = X87::GetStateOffset();
+    intptr_t operands = state + (intptr_t)offsetof(X87::X87_State, rounding_operands);
+    intptr_t mark = (intptr_t)offsetof(X87::X87_Register, host);
+    int operation = (c.modrm >> 3) & 7;
+
+    if (!c.memory_operand && c.opcode != 0xD8 && operation >= 4)
+        operation ^= 1;
+
+    jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
+    LoadU32(DR_T3, DR_T0, state + (intptr_t)offsetof(X87::X87_State, control));
+    jit_andi(DR_T1, DR_T3, k_dynarec_x87_mode_mask);
+    jit_patch_at(jit_bnei(DR_T1, k_dynarec_x87_mode | m_x87_rounding), slow);
+    jit_rshi_u(DR_T2, DR_T3, 27);
+    jit_andi(DR_T2, DR_T2, 7);
+    jit_ldxi_us(DR_T3, DR_T0, state + (intptr_t)offsetof(X87::X87_State, tag));
+    EmitX87Tag(DR_T3, DR_T2, false, slow);
+    EmitX87Address(DR_T1, DR_T0, DR_T2);
+    jit_ldxi_us(DR_T4, DR_T1, mark);
+    jit_patch_at(jit_beqi(DR_T4, 0), slow);
+    jit_ldxi(DR_X0, DR_T1, 0);
+
+    if (c.memory_operand)
+    {
+        u32 size = c.opcode == 0xDC ? 8 : 4;
+        StoreTemp(2, DR_T1);
+        LoadTemp(DR_T3, 1);
+
+        if (size == 8)
+            EmitLoad64(DR_T4, DR_T3, DR_T1);
+        else
+            LoadHost(DR_T4, DR_T3, 32);
+
+        EmitX87HostOperand(DR_X1, DR_T4, size, false, slow);
+        LoadTemp(DR_T4, 2);
+    }
+    else
+    {
+        jit_addi(DR_T4, DR_T2, c.modrm & 7);
+        jit_andi(DR_T4, DR_T4, 7);
+        StoreTemp(2, DR_X0);
+        EmitX87Tag(DR_T3, DR_T4, false, slow);
+        LoadTemp(DR_X0, 2);
+        EmitX87Address(DR_T4, DR_T0, DR_T4);
+        jit_ldxi_us(DR_X1, DR_T4, mark);
+        jit_patch_at(jit_beqi(DR_X1, 0), slow);
+
+        if (c.opcode == 0xD8)
+        {
+            jit_ldxi(DR_X1, DR_T4, 0);
+            jit_movr(DR_T4, DR_T1);
+        }
+        else
+        {
+            jit_movr(DR_X1, DR_X0);
+            jit_ldxi(DR_X0, DR_T4, 0);
+        }
+    }
+
+    jit_movr_w_d(DR_F0, operation == 5 ? DR_X1 : DR_X0);
+    jit_movr_w_d(DR_F1, operation == 5 ? DR_X0 : DR_X1);
+
+    if (operation == 0)
+        jit_addr_d(DR_F0, DR_F0, DR_F1);
+    else if (operation == 1)
+        jit_mulr_d(DR_F0, DR_F0, DR_F1);
+    else
+        jit_subr_d(DR_F0, DR_F0, DR_F1);
+
+    jit_movr_d_w(DR_T1, DR_F0);
+
+    if (m_x87_rounding != k_dynarec_x87_double)
+    {
+        jit_andi(DR_T3, DR_T1, 0x1FFFFFFF);
+
+        if (m_x87_rounding == k_dynarec_x87_single)
+        {
+            jit_patch_at(jit_beqi(DR_T3, 0x10000000), slow);
+            jit_addi(DR_T1, DR_T1, 0x10000000);
+        }
+        else
+        {
+            jit_node* inexact = jit_bnei(DR_T3, 0);
+            EmitX87HostExact(operation, slow);
+            jit_patch(inexact);
+        }
+
+        jit_andi(DR_T1, DR_T1, ~(jit_word_t)0x1FFFFFFF);
+        jit_movr_w_d(DR_F0, DR_T1);
+    }
+
+    jit_rshi_u(DR_T3, DR_T1, 52);
+    jit_andi(DR_T3, DR_T3, 0x7FF);
+    jit_subi(DR_T3, DR_T3, 2);
+    jit_node* normal = jit_blei_u(DR_T3, 0x7FC);
+    jit_lshi(DR_T1, DR_T1, 1);
+    jit_patch_at(jit_bnei(DR_T1, 0), slow);
+
+    if (operation == 1)
+    {
+        jit_lshi(DR_T1, DR_X0, 1);
+        jit_node* zero = jit_beqi(DR_T1, 0);
+        jit_lshi(DR_T1, DR_X1, 1);
+        jit_patch_at(jit_bnei(DR_T1, 0), slow);
+        jit_patch(zero);
+    }
+    else
+    {
+        jit_xorr(DR_T1, DR_X0, DR_X1);
+        jit_lshi(DR_T1, DR_T1, 1);
+        jit_patch_at(jit_bnei(DR_T1, 0), slow);
+    }
+
+    jit_patch(normal);
+    jit_stxi_d(0, DR_T4, DR_F0);
+    jit_stxi(operands, DR_T0, DR_X0);
+    jit_stxi(operands + 8, DR_T0, DR_X1);
+    jit_movi(DR_T1, m_x87_rounding | (operation + 1));
+    jit_stxi_i(state + (intptr_t)offsetof(X87::X87_State, rounding), DR_T0, DR_T1);
+
+    if (c.opcode == 0xDE)
+    {
+        jit_ldxi_us(DR_T3, DR_T0, state + (intptr_t)offsetof(X87::X87_State, tag));
+        SetX87Tag(DR_T3, DR_T2, true);
+        jit_stxi_s(state + (intptr_t)offsetof(X87::X87_State, tag), DR_T0, DR_T3);
+        jit_ldxi_us(DR_T1, DR_T0, state + (intptr_t)offsetof(X87::X87_State, status));
+        jit_andi(DR_T1, DR_T1, ~0x3800);
+        jit_addi(DR_T2, DR_T2, 1);
+        jit_andi(DR_T2, DR_T2, 7);
+        jit_lshi(DR_T2, DR_T2, 11);
+        jit_orr(DR_T1, DR_T1, DR_T2);
+        jit_stxi_s(state + (intptr_t)offsetof(X87::X87_State, status), DR_T0, DR_T1);
+    }
+
+    EmitX87Pointers(c, segment);
+#else
+    UNUSED(instruction);
+    UNUSED(segment);
+    UNUSED(slow);
+#endif
+}
+
+void DynarecEmitter::EmitX87HostExact(int operation, jit_node* slow)
+{
+#if __WORDSIZE == 64
+    if (operation == 1)
+    {
+        jit_orr(DR_T3, DR_X0, DR_X1);
+        jit_andi(DR_T3, DR_T3, 0x1FFFFFFF);
+        jit_patch_at(jit_bnei(DR_T3, 0), slow);
+        return;
+    }
+
+    int first = operation == 5 ? DR_X1 : DR_X0;
+    int second = operation == 5 ? DR_X0 : DR_X1;
+
+    jit_movr_w_d(DR_F1, first);
+    jit_subr_d(DR_F1, DR_F1, DR_F0);
+    jit_movr_d_w(DR_T3, DR_F1);
+    jit_xorr(DR_T3, DR_T3, second);
+    jit_lshi(DR_T3, DR_T3, 1);
+    jit_patch_at(jit_bnei(DR_T3, 0), slow);
+    jit_movr_w_d(DR_F1, second);
+
+    if (operation == 0)
+        jit_subr_d(DR_F1, DR_F1, DR_F0);
+    else
+        jit_addr_d(DR_F1, DR_F1, DR_F0);
+
+    jit_movr_d_w(DR_T3, DR_F1);
+    jit_xorr(DR_T3, DR_T3, first);
+    jit_lshi(DR_T3, DR_T3, 1);
+    jit_patch_at(jit_bnei(DR_T3, 0), slow);
+#else
+    UNUSED(operation);
+    UNUSED(slow);
+#endif
+}
+
+void DynarecEmitter::EmitX87DirectCall(Instruction& instruction, u8 segment, int host)
+{
+    const I386::InstructionContext& c = instruction.context;
     EmitX87Pointers(c, segment);
 
     if (c.memory_operand)
@@ -4844,7 +5182,7 @@ void DynarecEmitter::EmitX87DirectCall(Instruction& instruction, u32 first_mask,
 
 void DynarecEmitter::EmitX87Pointers(const I386::InstructionContext& c, u8 segment)
 {
-    intptr_t state = (intptr_t)((const u8*)m_cpu->m_x87->GetState() - (const u8*)m_cpu->m_x87);
+    intptr_t state = X87::GetStateOffset();
 
     jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
     jit_movi(DR_T1, (jit_word_t)(((c.opcode & 7) << 8) | c.modrm));
@@ -4885,7 +5223,7 @@ bool DynarecEmitter::IsX87Move(const I386::InstructionContext& c) const
 // error pending, which the interpreter signals
 void DynarecEmitter::EmitLoadControlWord(Instruction& instruction)
 {
-    intptr_t state = (intptr_t)((const u8*)m_cpu->m_x87->GetState() - (const u8*)m_cpu->m_x87);
+    intptr_t state = X87::GetStateOffset();
     intptr_t control = state + (intptr_t)offsetof(X87::X87_State, control);
     intptr_t status = state + (intptr_t)offsetof(X87::X87_State, status);
 
@@ -4915,7 +5253,7 @@ void DynarecEmitter::EmitLoadControlWord(Instruction& instruction)
 // holds the x87 and T1 its status word after it
 void DynarecEmitter::EmitX87Ready(jit_node* fallback)
 {
-    intptr_t state = (intptr_t)((const u8*)m_cpu->m_x87->GetState() - (const u8*)m_cpu->m_x87);
+    intptr_t state = X87::GetStateOffset();
 
     jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
     jit_ldxi_us(DR_T1, DR_T0, state + (intptr_t)offsetof(X87::X87_State, control));
@@ -4933,7 +5271,7 @@ void DynarecEmitter::EmitX87Move(Instruction& instruction)
     const I386::InstructionContext& c = instruction.context;
     u8 modrm = c.modrm;
     int i = modrm & 7;
-    intptr_t state = (intptr_t)((const u8*)m_cpu->m_x87->GetState() - (const u8*)m_cpu->m_x87);
+    intptr_t state = X87::GetStateOffset();
     intptr_t status = state + (intptr_t)offsetof(X87::X87_State, status);
     intptr_t tag = state + (intptr_t)offsetof(X87::X87_State, tag);
     jit_node* fallback = instruction.fallback;
@@ -4941,6 +5279,18 @@ void DynarecEmitter::EmitX87Move(Instruction& instruction)
     // FNSTSW AX, a control form: no pointers, no C1
     if (c.opcode == 0xDF)
     {
+        if (k_dynarec_x87_host)
+        {
+            jit_ldxi_i(DR_T2, DR_T0, state + (intptr_t)offsetof(X87::X87_State, rounding));
+            jit_node* settled = jit_beqi(DR_T2, 0);
+            jit_prepare();
+            jit_pushargr(DR_CPU);
+            jit_finishi((jit_pointer_t)&I386::DynarecX87Settle);
+            jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
+            jit_ldxi_us(DR_T1, DR_T0, status);
+            jit_patch(settled);
+        }
+
         StoreRegister(I386_REG_EAX, 16, DR_T1);
         return;
     }
@@ -5047,28 +5397,47 @@ void DynarecEmitter::EmitX87Move(Instruction& instruction)
         jit_ldxi(DR_T2, DR_X1, significand);
         jit_stxi(significand, DR_X0, DR_T2);
         jit_stxi(significand, DR_X1, DR_T1);
-        jit_ldxi_us(DR_T1, DR_X0, exponent);
-        jit_ldxi_us(DR_T2, DR_X1, exponent);
-        jit_stxi_s(exponent, DR_X0, DR_T2);
-        jit_stxi_s(exponent, DR_X1, DR_T1);
+        LoadX87Exponent(DR_T1, DR_X0);
+        LoadX87Exponent(DR_T2, DR_X1);
+        StoreX87Exponent(DR_X0, DR_T2);
+        StoreX87Exponent(DR_X1, DR_T1);
     }
     else if (c.opcode == 0xDD || (c.opcode == 0xD9 && modrm < 0xC8))
     {
         jit_ldxi(DR_T1, DR_X0, significand);
         jit_stxi(significand, DR_X1, DR_T1);
-        jit_ldxi_us(DR_T1, DR_X0, exponent);
-        jit_stxi_s(exponent, DR_X1, DR_T1);
+        LoadX87Exponent(DR_T1, DR_X0);
+        StoreX87Exponent(DR_X1, DR_T1);
     }
     else if (modrm == 0xE0 || modrm == 0xE1)
     {
-        jit_ldxi_us(DR_T1, DR_X0, exponent);
+        if (k_dynarec_x87_host)
+        {
+            jit_ldxi_us(DR_T1, DR_X0, (intptr_t)offsetof(X87::X87_Register, host));
+            jit_lshi(DR_T1, DR_T1, 63);
+            jit_ldxi(DR_T2, DR_X0, significand);
+
+            if (modrm == 0xE1)
+                jit_andr(DR_T1, DR_T1, DR_T2);
+
+            jit_xorr(DR_T2, DR_T2, DR_T1);
+            jit_stxi(significand, DR_X0, DR_T2);
+        }
+
+        LoadX87Exponent(DR_T1, DR_X0);
 
         if (modrm == 0xE0)
             jit_xori(DR_T1, DR_T1, 0x8000);
         else
-            jit_andi(DR_T1, DR_T1, 0x7FFF);
+            jit_andi(DR_T1, DR_T1, ~0x8000);
 
-        jit_stxi_s(exponent, DR_X0, DR_T1);
+        StoreX87Exponent(DR_X0, DR_T1);
+    }
+    else if (k_dynarec_x87_host)
+    {
+        jit_movi(DR_T1, modrm == 0xE8 ? (jit_word_t)0x3FF0000000000000ULL : 0);
+        jit_stxi(significand, DR_X1, DR_T1);
+        EmitX87HostMark(DR_X1, DR_T0, DR_T1);
     }
     else
     {
@@ -5076,6 +5445,12 @@ void DynarecEmitter::EmitX87Move(Instruction& instruction)
         jit_stxi(significand, DR_X1, DR_T1);
         jit_movi(DR_T1, modrm == 0xE8 ? 0x3FFF : 0);
         jit_stxi_s(exponent, DR_X1, DR_T1);
+    }
+
+    if (k_dynarec_x87_host)
+    {
+        jit_movi(DR_T1, 0);
+        jit_stxi_i(state + (intptr_t)offsetof(X87::X87_State, rounding), DR_T0, DR_T1);
     }
 
     // X87::UpdatePointers
@@ -5117,9 +5492,25 @@ void DynarecEmitter::SetX87Tag(int tag, int physical, bool empty)
     }
 }
 
+void DynarecEmitter::LoadX87Exponent(int r, int address)
+{
+    if (k_dynarec_x87_host)
+        LoadU32(r, address, (intptr_t)offsetof(X87::X87_Register, sign_exponent));
+    else
+        jit_ldxi_us(r, address, (intptr_t)offsetof(X87::X87_Register, sign_exponent));
+}
+
+void DynarecEmitter::StoreX87Exponent(int address, int r)
+{
+    if (k_dynarec_x87_host)
+        jit_stxi_i((intptr_t)offsetof(X87::X87_Register, sign_exponent), address, r);
+    else
+        jit_stxi_s((intptr_t)offsetof(X87::X87_Register, sign_exponent), address, r);
+}
+
 void DynarecEmitter::EmitX87Address(int r, int base, int physical)
 {
-    intptr_t registers = (intptr_t)((const u8*)&m_cpu->m_x87->GetState()->registers[0] - (const u8*)m_cpu->m_x87);
+    intptr_t registers = X87::GetStateOffset() + (intptr_t)offsetof(X87::X87_State, registers);
 
     if (sizeof(X87::X87_Register) == 16)
         jit_lshi(r, physical, 4);
@@ -5133,7 +5524,7 @@ void DynarecEmitter::EmitX87Address(int r, int base, int physical)
 void DynarecEmitter::EmitMMX(Instruction& instruction)
 {
     const I386::InstructionContext& c = instruction.context;
-    intptr_t state = (intptr_t)((const u8*)m_cpu->m_x87->GetState() - (const u8*)m_cpu->m_x87);
+    intptr_t state = X87::GetStateOffset();
     intptr_t status = state + (intptr_t)offsetof(X87::X87_State, status);
     intptr_t registers = state + (intptr_t)offsetof(X87::X87_State, registers);
     intptr_t significand = (intptr_t)offsetof(X87::X87_Register, significand);
@@ -5150,6 +5541,18 @@ void DynarecEmitter::EmitMMX(Instruction& instruction)
 
     if (store)
         source = registers + (intptr_t)(c.reg * sizeof(X87::X87_Register));
+
+    if (k_dynarec_x87_host && !m_x87_synchronized)
+    {
+        jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
+        jit_ldxi_i(DR_T0, DR_T0, state + (intptr_t)offsetof(X87::X87_State, host));
+        jit_node* synchronized = jit_beqi(DR_T0, 0);
+        jit_prepare();
+        jit_pushargr(DR_CPU);
+        jit_finishi((jit_pointer_t)&I386::DynarecX87Synchronize);
+        jit_patch(synchronized);
+        m_x87_synchronized = true;
+    }
 
     LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_state.cr0));
     jit_andi(DR_T0, DR_T0, 0x0C);

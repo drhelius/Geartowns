@@ -386,6 +386,7 @@ void I386::Reset()
     m_step_slow = false;
     m_slow_memory = false;
     m_low_limit_segments = 0;
+    m_flat_segments = 0;
     m_user_mode = false;
     m_write_protect = false;
     m_alignment_check = false;

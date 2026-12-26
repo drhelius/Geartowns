@@ -3369,10 +3369,8 @@ u8 DynarecEmitter::EmitEffectiveOffset(int r, int t, const Instruction& instruct
     return stack ? I386_SEGMENT_SS : I386_SEGMENT_DS;
 }
 
-// The fast path of ReadMemory, WriteMemory or GetRMWHost for size bytes at segment:offset
-// r holds the offset on entry and the host address on exit, t1 to t3 are scratch
-void DynarecEmitter::EmitHostAddress(int r, int t1, int t2, int t3, u8 segment, u32 size, int access,
-    jit_node* fallback, bool bus)
+// The access inside its segment's limits, r has the offset
+void DynarecEmitter::EmitLimitCheck(int r, int t1, int t2, u8 segment, u32 size, int access, jit_node* fallback)
 {
     intptr_t read_limit = Offset(&m_cpu->m_read_limits[segment]);
     intptr_t write_limit = Offset(&m_cpu->m_write_limits[segment]);
@@ -3425,12 +3423,28 @@ void DynarecEmitter::EmitHostAddress(int r, int t1, int t2, int t3, u8 segment, 
         jit_patch_at(jit_bgtr_u(t1, t2), fallback);
     }
 #endif
+}
 
-    LoadU32(t1, DR_CPU, Offset(&m_cpu->m_state.segments[segment].base));
-    jit_addr(t1, t1, r);
-    Mask(t1, 32);
+// The fast path of ReadMemory, WriteMemory or GetRMWHost for size bytes at segment:offset
+// r holds the offset on entry and the host address on exit, t1 to t3 are scratch
+void DynarecEmitter::EmitHostAddress(int r, int t1, int t2, int t3, u8 segment, u32 size, int access,
+    jit_node* fallback, bool bus)
+{
+    // A flat access can only wrap past the end of a page, which falls back below
+    bool flat = (m_key & k_dynarec_key_flat) != 0 && (k_i386_flat_segments & (1 << segment)) != 0;
+    bool tagged = (m_key & k_dynarec_key_paging) != 0 && sizeof(I386::TLBEntry) == 32;
 
-    if (size > 1)
+    if (flat)
+        jit_movr(t1, r);
+    else
+    {
+        EmitLimitCheck(r, t1, t2, segment, size, access, fallback);
+        LoadU32(t1, DR_CPU, Offset(&m_cpu->m_state.segments[segment].base));
+        jit_addr(t1, t1, r);
+        Mask(t1, 32);
+    }
+
+    if (size > 1 && !tagged)
     {
         jit_andi(t2, t1, 0xFFF);
         jit_patch_at(jit_bgti(t2, (jit_word_t)(0x1000 - size)), fallback);
@@ -3456,17 +3470,31 @@ void DynarecEmitter::EmitHostAddress(int r, int t1, int t2, int t3, u8 segment, 
             jit_ldxr(t3, t3, t2);
         }
     }
+    else if (tagged)
+    {
+        // The page's entry, as GetTLBEntry. The tag leaves the offset in the page, another page or one past the end
+        // leaves more, which falls back for the interpreter to walk the tables
+        intptr_t entry = Offset(&m_cpu->m_tlb[0]);
+        jit_rshi_u(t2, t1, 7);
+        jit_andi(t2, t2, (I386_TLB_SIZE - 1) << 5);
+        jit_addr(t2, t2, DR_CPU);
+        LoadU32(t3, t2, entry + (jit_word_t)offsetof(I386::TLBEntry, linear_page));
+        jit_xorr(r, t3, t1);
+        jit_patch_at(jit_bgti_u(r, (jit_word_t)(0x1000 - size)), fallback);
+        jit_ldxi(t3, t2, entry + (jit_word_t)(access == DYNAREC_WRITE ? offsetof(I386::TLBEntry, write_page) :
+            offsetof(I386::TLBEntry, read_page)));
+
+        if (access == DYNAREC_READ_WRITE)
+        {
+            jit_ldxi(t2, t2, entry + (jit_word_t)offsetof(I386::TLBEntry, write_page));
+            jit_patch_at(jit_bner(t2, t3), fallback);
+        }
+    }
     else
     {
-        // The page's entry, as GetTLBEntry. Another tag falls back, and the interpreter walks the tables
         jit_rshi_u(t2, t1, 12);
         jit_andi(t2, t2, I386_TLB_SIZE - 1);
-
-        if (sizeof(I386::TLBEntry) == 32)
-            jit_lshi(t2, t2, 5);
-        else
-            jit_muli(t2, t2, (jit_word_t)sizeof(I386::TLBEntry));
-
+        jit_muli(t2, t2, (jit_word_t)sizeof(I386::TLBEntry));
         jit_addr(t2, t2, DR_CPU);
         jit_addi(t2, t2, Offset(&m_cpu->m_tlb[0]));
         LoadU32(t3, t2, (jit_word_t)offsetof(I386::TLBEntry, linear_page));
@@ -3496,7 +3524,9 @@ void DynarecEmitter::EmitHostAddress(int r, int t1, int t2, int t3, u8 segment, 
     else
         jit_patch_at(jit_beqi(t3, 0), fallback);
 
-    jit_andi(r, t1, 0xFFF);
+    if (!tagged)
+        jit_andi(r, t1, 0xFFF);
+
     jit_addr(r, r, t3);
 
     if (IsValidPointer(no_page))

@@ -254,6 +254,13 @@ INLINE u8* I386::GetRMWHost(int segment, u32 offset, int width)
     return read == write ? write : NULL;
 }
 
+// ES, SS and DS readable and writable from 0 to 4 GB. Only protected mode counts, a real mode load changes a base alone
+INLINE bool I386::IsFlat() const
+{
+    return m_state.execution_mode == I386_MODE_PROTECTED &&
+        (m_flat_segments & k_i386_flat_segments) == k_i386_flat_segments;
+}
+
 // Stack accesses use the cached SS size. ESP only changes after the access succeeds
 template<int width>
 INLINE bool I386::StackPush(u32 value)

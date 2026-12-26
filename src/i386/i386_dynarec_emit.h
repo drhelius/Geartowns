@@ -30,6 +30,7 @@ struct jit_state;
 static const u8 k_dynarec_key_default32 = 0x01;
 static const u8 k_dynarec_key_paging = 0x02;
 static const u8 k_dynarec_key_stack32 = 0x04;
+static const u8 k_dynarec_key_flat = 0x20;
 static const u8 k_dynarec_key_low_limits = 0x80;
 // Above the CS limit: a block compiled again where a check of its bytes failed, and a hash of the bytes there
 static const u64 k_dynarec_key_alternate = 0x8000000000000000ULL;
@@ -257,6 +258,7 @@ private:
     void GetOperandBytes(Instruction& instruction, const u8* bytes) const;
     bool CanLiveImmediate(const Instruction& instruction) const;
     bool IsLiveImmediate(const Instruction& instruction) const;
+    void EmitLimitCheck(int r, int t1, int t2, u8 segment, u32 size, int access, jit_node* fallback);
     void EmitHostAddress(int r, int t1, int t2, int t3, u8 segment, u32 size, int access, jit_node* fallback, bool bus = true);
     void EmitOperandAddress(Instruction& instruction, int width, int access);
     void EmitSZP(int f, int t, int u, int result, int width, u16 needed);

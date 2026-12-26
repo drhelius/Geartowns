@@ -23,6 +23,7 @@
 #include "types.h"
 
 static const int k_idle_flush_hard_disk_frames = 120;
+static const u32 k_idle_flush_hard_disk_blocks = (8 * 1024 * 1024) / 512;
 static const int k_idle_flush_floppy_frames = 180;
 static const int k_idle_flush_cmos_frames = 180;
 static const int k_idle_flush_memory_card_frames = 180;
@@ -42,13 +43,16 @@ public:
         m_failed = false;
     }
 
-    bool Tick(u32 write_count, bool dirty, int frames)
+    bool Tick(u32 write_count, bool dirty, int frames, bool full = false)
     {
+        if (!dirty)
+            m_failed = false;
+
         if (write_count != m_write_count)
         {
             m_write_count = write_count;
             m_idle_frames = 0;
-            return false;
+            return full && !m_failed;
         }
 
         if (!dirty || (++m_idle_frames < frames))

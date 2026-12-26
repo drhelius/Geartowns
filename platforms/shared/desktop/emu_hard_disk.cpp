@@ -132,7 +132,7 @@ void emu_hard_disk_update(void)
         unflushed += image->GetUnflushedBlocks();
     }
 
-    if (idle_flush.Tick(count, unflushed != 0, k_idle_flush_hard_disk_frames))
+    if (idle_flush.Tick(count, unflushed != 0, k_idle_flush_hard_disk_frames, unflushed >= k_idle_flush_hard_disk_blocks))
         emu_hard_disk_flush();
 }
 

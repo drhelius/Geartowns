@@ -411,16 +411,21 @@ bool HardDiskImage::Flush()
 
     bool copied = m_working_path.empty() ? IsValidPointer(m_file) : CreateWorkingCopy();
     u32 lba = 0;
+    u32 count = 1;
 
-    for (; copied && (lba < m_blocks); lba++)
+    for (; copied && (lba < m_blocks); lba += count)
     {
         u32 slot = m_overlay_index[lba];
+        count = 1;
 
         if (slot == 0)
             continue;
 
+        while ((lba + count < m_blocks) && (m_overlay_index[lba + count] == slot + count))
+            count++;
+
         if (!m_file->WriteAt((u64)lba * k_hard_disk_block_size, &m_overlay[(size_t)(slot - 1) * k_hard_disk_block_size],
-            k_hard_disk_block_size))
+            (u64)count * k_hard_disk_block_size))
             break;
     }
 

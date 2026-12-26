@@ -781,7 +781,7 @@ u32 I386::Get586Pairing(const InstructionContext& c, u32 prefixes) const
 
     u32 length = c.next_eip - c.start_eip - prefixes - (c.repeat != 0 ? 1 : 0);
 
-    if (length > (m_mmx ? 11 : 7))
+    if (length > (m_mmx ? 11U : 7U))
         flags |= k_i586_alone;
     else if (length > 7)
         flags |= k_i586_single;

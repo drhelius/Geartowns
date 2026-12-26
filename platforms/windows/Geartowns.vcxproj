@@ -572,6 +572,7 @@
     <ClInclude Include="..\..\src\i386\i386_names.h" />
     <ClInclude Include="..\..\src\i386\i386_opcodes_inline.h" />
     <ClInclude Include="..\..\src\i386\x87.h" />
+    <ClInclude Include="..\..\src\i386\x87_host.h" />
     <ClInclude Include="..\..\src\i386\x87_inline.h" />
     <ClInclude Include="..\..\src\system\io.h" />
     <ClInclude Include="..\..\src\system\io_inline.h" />

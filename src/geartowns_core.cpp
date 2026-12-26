@@ -44,6 +44,7 @@
 #include "system/memory.h"
 #include "i386/i386.h"
 #include "i386/x87.h"
+#include "i386/x87_host.h"
 #include "system/io.h"
 #include "system/pic.h"
 #include "system/pit.h"
@@ -57,10 +58,6 @@
 #include "video/video.h"
 #include "osd/key_mapper.h"
 #include "osd/virtual_keyboard.h"
-
-#if defined(X87_HOST_REGISTERS)
-#include <fenv.h>
-#endif
 
 static bool discard_state(const char* data, size_t size)
 {
@@ -417,8 +414,8 @@ void GeartownsCore::RunFrame(u64 frame_start)
     }
 
 #if defined(X87_HOST_REGISTERS)
-    fenv_t environment;
-    bool restore = fegetenv(&environment) == 0 && fesetenv(FE_DFL_ENV) == 0;
+    X87_Host_Environment environment;
+    bool restore = SetX87HostEnvironment(&environment);
 #endif
 
     while (!IsFrameDone(frame_start))
@@ -433,7 +430,7 @@ void GeartownsCore::RunFrame(u64 frame_start)
 
 #if defined(X87_HOST_REGISTERS)
     if (restore)
-        fesetenv(&environment);
+        RestoreX87HostEnvironment(&environment);
 #endif
 }
 

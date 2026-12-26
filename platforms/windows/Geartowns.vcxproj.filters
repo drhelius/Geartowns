@@ -739,6 +739,7 @@
     <ClInclude Include="..\..\src\i386\i386_names.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\i386\i386_opcodes_inline.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\i386\x87.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="..\..\src\i386\x87_host.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\i386\x87_inline.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\system\io.h"><Filter>src</Filter></ClInclude>
     <ClInclude Include="..\..\src\system\io_inline.h"><Filter>src</Filter></ClInclude>

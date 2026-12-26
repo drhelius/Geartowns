@@ -90,6 +90,18 @@ INLINE void X87::Pop()
     SetTop(GetTop() + 1);
 }
 
+INLINE void X87::SetMMXState(bool empty)
+{
+    SetTop(0);
+    m_state.tag = empty ? 0xFFFF : 0;
+}
+
+INLINE void X87::SetMMXRegister(int index, u64 value)
+{
+    m_state.registers[index].significand = value;
+    m_state.registers[index].sign_exponent = 0xFFFF;
+}
+
 INLINE void X87::SetConditionCodes(u16 codes)
 {
     m_state.status = (u16)((m_state.status & ~0x4700) | codes);

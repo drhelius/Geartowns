@@ -274,6 +274,8 @@ private:
     void EmitShiftCount(Instruction& instruction, int width);
     bool IsEscapeNative(const I386::InstructionContext& c) const;
     void EmitEscape(Instruction& instruction);
+    void EmitLoad64(int r, int address, int temp);
+    void EmitStore64(int address, int r, int temp, int temp2);
     u8 EmitEscapeOperand(Instruction& instruction, u32 size, int access);
     bool IsX87Load(const I386::InstructionContext& c) const;
     void EmitX87Load(Instruction& instruction, u32 first_mask);
@@ -294,6 +296,7 @@ private:
     void EmitX87Tag(int tag, int physical, bool empty, jit_node* fallback);
     void SetX87Tag(int tag, int physical, bool empty);
     void EmitX87Address(int r, int base, int physical);
+    void EmitMMX(Instruction& instruction);
     void LoadShiftCount(int r, const Instruction& instruction);
     void EmitMultiply(Instruction& instruction, int width, u32 form, u32 multiplier);
     void EmitDivide(Instruction& instruction, int width);

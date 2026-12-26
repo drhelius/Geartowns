@@ -446,7 +446,7 @@ bool gui_debug_i386_write_register(u16 reg_id, u32 value, char* error, size_t er
                 state.cr3 = value;
                 pc_changed = true;
                 break;
-            case I386RegId_CR4: state.cr4 = value & k_i386_cr4_writable; break;
+            case I386RegId_CR4: state.cr4 = value & cpu->GetWritableCR4(); break;
             case I386RegId_DR0: state.debug_registers[0] = value; break;
             case I386RegId_DR1: state.debug_registers[1] = value; break;
             case I386RegId_DR2: state.debug_registers[2] = value; break;

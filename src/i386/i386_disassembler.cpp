@@ -77,6 +77,7 @@ struct I386_Disassembly_Context
     bool default32;
     bool i486;
     bool i586;
+    bool mmx;
     bool cpuid;
 };
 
@@ -307,39 +308,35 @@ static void format_moffs(const I386_Decode_State& state, int width, char* output
         append_format(output, output_size, length, "[0x%08X]", state.immediate);
 }
 
-static const char* extended_format(u8 opcode, bool i486, bool i586)
+template<size_t count>
+static const char* find_extended_format(const I386_Extended_Opcode_Name (&names)[count], u8 opcode)
 {
-    if (i586)
-    {
-        size_t count = sizeof(k_i586_extended_opcode_names) / sizeof(k_i586_extended_opcode_names[0]);
-
-        for (size_t i = 0; i < count; i++)
-        {
-            if (k_i586_extended_opcode_names[i].opcode == opcode)
-                return k_i586_extended_opcode_names[i].name;
-        }
-    }
-
-    if (i486)
-    {
-        size_t count = sizeof(k_i486_extended_opcode_names) / sizeof(k_i486_extended_opcode_names[0]);
-
-        for (size_t i = 0; i < count; i++)
-        {
-            if (k_i486_extended_opcode_names[i].opcode == opcode)
-                return k_i486_extended_opcode_names[i].name;
-        }
-    }
-
-    size_t count = sizeof(k_i386_extended_opcode_names) / sizeof(k_i386_extended_opcode_names[0]);
-
     for (size_t i = 0; i < count; i++)
     {
-        if (k_i386_extended_opcode_names[i].opcode == opcode)
-            return k_i386_extended_opcode_names[i].name;
+        if (names[i].opcode == opcode)
+            return names[i].name;
     }
 
-    return "@invalid";
+    return NULL;
+}
+
+static const char* extended_format(u8 opcode, bool i486, bool i586, bool mmx)
+{
+    const char* format = NULL;
+
+    if (mmx)
+        format = find_extended_format(k_mmx_opcode_names, opcode);
+
+    if (i586 && !IsValidPointer(format))
+        format = find_extended_format(k_i586_extended_opcode_names, opcode);
+
+    if (i486 && !IsValidPointer(format))
+        format = find_extended_format(k_i486_extended_opcode_names, opcode);
+
+    if (!IsValidPointer(format))
+        format = find_extended_format(k_i386_extended_opcode_names, opcode);
+
+    return IsValidPointer(format) ? format : "@invalid";
 }
 
 static void select_x87_format(const I386_Decode_State& state, char* selected, size_t selected_size)
@@ -543,6 +540,16 @@ static const char* select_group_format(const I386_Decode_State& state, const cha
 
         snprintf(selected, selected_size, "%s", i486 && state.reg == 7 ? "invlpg {M}" : k_formats[state.reg]);
     }
+    else if (strncmp(format, "@mmx", 4) == 0)
+    {
+        const char* name = state.reg == 2 ? "psrl" : state.reg == 4 && format[4] != 'q' ? "psra" :
+            state.reg == 6 ? "psll" : NULL;
+
+        if (IsValidPointer(name) && !state.memory_operand)
+            snprintf(selected, selected_size, "%s%c {Qq},{Ib}", name, format[4]);
+        else
+            snprintf(selected, selected_size, "@invalid");
+    }
     else if (strcmp(format, "@g8") == 0)
     {
         static const char* k_names[8] = { NULL, NULL, NULL, NULL, "bt", "bts", "btr", "btc" };
@@ -573,6 +580,16 @@ static void expand_token(const char* token, I386_Disassembly_Context& context, c
         format_rm(state, operand_width, true, output, output_size);
     else if (strcmp(token, "E?") == 0)
         format_rm(state, operand_width, false, output, output_size);
+    else if (strcmp(token, "Ed") == 0)
+        format_rm(state, 32, true, output, output_size);
+    else if (strcmp(token, "Pq") == 0)
+        snprintf(output, output_size, "mm%u", state.reg);
+    else if ((strcmp(token, "Qq") == 0 || strcmp(token, "Qd") == 0) && !state.memory_operand)
+        snprintf(output, output_size, "mm%u", state.rm);
+    else if (strcmp(token, "Qq") == 0)
+        format_memory(state, 64, true, output, output_size);
+    else if (strcmp(token, "Qd") == 0)
+        format_memory(state, 32, true, output, output_size);
     else if (strcmp(token, "M") == 0)
         format_memory(state, 0, false, output, output_size);
     else if (strcmp(token, "M16") == 0)
@@ -828,7 +845,8 @@ static bool operand_size_hidden(const I386_Decode_State& state)
 static void format_instruction(I386_Disassembly_Context& context, char* output, size_t output_size)
 {
     const I386_Decode_State& state = *context.state;
-    const char* format = state.two_byte ? extended_format(state.opcode2, context.i486, context.i586) : k_i386_opcode_names[state.opcode];
+    const char* format = state.two_byte ? extended_format(state.opcode2, context.i486, context.i586, context.mmx) :
+        k_i386_opcode_names[state.opcode];
     char selected[96];
 
     format = select_group_format(state, format, selected, sizeof(selected), context.i486);
@@ -1134,6 +1152,7 @@ void I386::FormatDisassemblerText(const I386_Decode_State& state, I386_Disassemb
     context.default32 = record.default32;
     context.i486 = m_i486;
     context.i586 = m_i586;
+    context.mmx = m_mmx;
     context.cpuid = m_cpuid;
 
     format_instruction(context, record.name, sizeof(record.name));

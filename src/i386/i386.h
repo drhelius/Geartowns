@@ -547,6 +547,7 @@ struct I386_CallStackEntry
 class StateSerializer;
 
 typedef void (*I386_FPU_Error_Fn)(void* context);
+typedef u64 (*I386_MMX_Function)(u64 a, u64 b);
 
 class I386
 {
@@ -561,6 +562,7 @@ public:
     void SetGameTiming(bool blocks, bool interrupts);
     bool IsI486() const;
     bool IsI586() const;
+    u32 GetWritableCR4() const;
     u64 GetTimeStamp() const;
     bool PeekMSR(u32 index, u64& value) const;
     void SetPrefetchQueue(bool enabled);
@@ -1317,11 +1319,11 @@ private:
     static void Init586Forms();
     u32 Get586Clocks(const InstructionContext& c, bool taken) const;
     u32 Get586EscapeClocks(const InstructionContext& c, u32& busy) const;
-    static u32 Get586Pairing(const InstructionContext& c, u32 prefixes);
+    u32 Get586Pairing(const InstructionContext& c, u32 prefixes) const;
     static u32 Get586Named(const InstructionContext& c);
     static u32 Get586Address(const InstructionContext& c);
     static u32 Get586Accesses(const InstructionContext& c);
-    static u32 Count586Prefixes(const InstructionContext& c, u32 prefixes);
+    u32 Count586Prefixes(const InstructionContext& c, u32 prefixes) const;
     static bool Is586Backward(const InstructionContext& c);
     static u32 Pair586(u32 state, u32 pairing, u32 written, u32 clocks, u32 named, u32& charged);
     u32 Wait586FPU(u32 start, u32 busy);
@@ -1532,6 +1534,12 @@ private:
     bool OPCodes_XLAT();
     bool OPCodes_Escape();
     bool EscapeCoprocessor();
+    bool IsFPUErrorRaised() const;
+    static bool IsMMX(u8 opcode);
+    static I386_MMX_Function GetMMXFunction(u8 opcode);
+    static u8 GetMMXOperation(const InstructionContext& c);
+    static u32 GetMMXOperandSize(u8 operation);
+    static u32 GetMMXPairing(const InstructionContext& c);
     bool CheckCoprocessorOperand(u32 size, bool write);
     bool TransferCoprocessorOperand(u8* data, u32 size, bool write);
     bool OPCodes_LOOP();
@@ -1609,6 +1617,8 @@ private:
     bool OPCodes0F_RDTSC();
     bool OPCodes0F_MSR();
     bool OPCodes0F_CMPXCHG8B();
+    bool OPCodes0F_MMX();
+    bool OPCodes0F_RDPMC();
     u64 ReadTimeStamp() const;
     bool ReadMSR(u32 index, u64& value) const;
     bool WriteMSR(u32 index, u64 value);
@@ -1705,7 +1715,7 @@ private:
     bool OPCode0F_0x10(); bool OPCode0F_0x11(); bool OPCode0F_0x12();
     bool OPCode0F_0x13(); bool OPCode0F_0x20(); bool OPCode0F_0x21(); bool OPCode0F_0x22();
     bool OPCode0F_0x23(); bool OPCode0F_0x24(); bool OPCode0F_0x26(); bool OPCode0F_0x30();
-    bool OPCode0F_0x31(); bool OPCode0F_0x32(); bool OPCode0F_0x80();
+    bool OPCode0F_0x31(); bool OPCode0F_0x32(); bool OPCode0F_0x33(); bool OPCode0F_0x80();
     bool OPCode0F_0x81(); bool OPCode0F_0x82(); bool OPCode0F_0x83(); bool OPCode0F_0x84();
     bool OPCode0F_0x85(); bool OPCode0F_0x86(); bool OPCode0F_0x87(); bool OPCode0F_0x88();
     bool OPCode0F_0x89(); bool OPCode0F_0x8A(); bool OPCode0F_0x8B(); bool OPCode0F_0x8C();
@@ -1986,6 +1996,8 @@ private:
     u32 m_prefetch_count;
     u8 m_prefetch_bytes[I386_PREFETCH_SIZE];
     u8 m_prefetch_saved_bytes[I386_PREFETCH_SIZE];
+    u32 m_cr4_writable;
+    bool m_mmx;
 };
 
 static const u32 k_i386_poll_max_instructions = 16;
@@ -2005,7 +2017,9 @@ static const u32 k_i486_data = 0xFFFFFFFEU;
 
 static const u8 k_i386_tlb_valid = 0x01;
 static const u32 k_i386_cr4_tsd = 0x00000004;
+static const u32 k_i386_cr4_pce = 0x00000100;
 static const u32 k_i386_cr4_writable = 0x0000005F;
+static const u32 k_i586_msr_counter = 0x12;
 static const u32 k_i586_open = 0x01;
 static const u32 k_i586_push = 0x02;
 static const u32 k_i586_pop = 0x04;
@@ -2016,6 +2030,24 @@ static const u32 k_i586_paired = 0x40;
 static const u32 k_i586_fxch = 0x80;
 static const u32 k_i586_single = 0x100;
 static const u32 k_i586_alone = 0x200;
+static const u8 k_mmx_movd_load = 0x6E;
+static const u8 k_mmx_emms = 0x77;
+static const u8 k_mmx_movd_store = 0x7E;
+static const u8 k_mmx_movq_store = 0x7F;
+static const u8 k_mmx_movq_load = 0x6F;
+static const u8 k_mmx_shift_right = 0xD3;
+static const u8 k_mmx_and = 0xDB;
+static const u8 k_mmx_and_not = 0xDF;
+static const u8 k_mmx_or = 0xEB;
+static const u8 k_mmx_xor = 0xEF;
+static const u8 k_mmx_shift_left = 0xF3;
+static const int k_i586_mmx_position = 10;
+static const u32 k_i586_mmx = 0x01;
+static const u32 k_i586_mmx_shift = 0x02;
+static const u32 k_i586_mmx_multiply = 0x04;
+static const u32 k_i586_mmx_memory = 0x08;
+static const u32 k_i586_mmx_written = 0x80;
+static const u32 k_i586_mmx_read = 0x800;
 static const u32 k_i586_np = 0;
 static const u32 k_i586_uv = 1;
 static const u32 k_i586_pu = 2;

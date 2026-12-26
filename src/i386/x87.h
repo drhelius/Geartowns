@@ -78,6 +78,8 @@ public:
     bool IsErrorPending() const;
     u16 GetStatusWord() const;
     u16 GetTagWord() const;
+    void SetMMXState(bool empty);
+    void SetMMXRegister(int index, u64 value);
     bool Execute(const X87_Operation& operation, u8* operand);
     bool ExecuteDirect(const X87_Operation& operation, u8* operand);
     u32 GetClocks(const X87_Operation& operation, const u8* operand) const;

@@ -37,6 +37,11 @@ INLINE bool I386::IsI586() const
     return m_i586;
 }
 
+INLINE u32 I386::GetWritableCR4() const
+{
+    return m_cr4_writable;
+}
+
 INLINE u64 I386::GetTimeStamp() const
 {
     return (IsValidPointer(m_tsc_source) ? *m_tsc_source : 0) + m_tsc_offset;
@@ -360,6 +365,9 @@ INLINE int I386::GetEncodedImmediateSize(u8 encoding, u8 opcode, u8 reg, int ope
 
 INLINE int I386::GetImmediateSize(bool two_byte, u8 opcode, u8 reg, int operand_size, int address_size) const
 {
+    if (m_mmx && two_byte && opcode >= 0x71 && opcode <= 0x73)
+        return 1;
+
     return GetEncodedImmediateSize(k_opcode_encoding[two_byte ? 256 + opcode : opcode], opcode, reg, operand_size, address_size);
 }
 

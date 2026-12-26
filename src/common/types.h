@@ -492,6 +492,7 @@ struct GT_Machine_CPU_Info
     u8 cache_kb;
     bool cpuid;
     bool fast_imul;
+    bool mmx;
 };
 
 struct GT_Machine_DMA_Window

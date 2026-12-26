@@ -268,6 +268,9 @@ bool I386::OPCodeHasModRM(bool two_byte, u8 opcode) const
     if (m_i586 && two_byte && opcode == 0xC7)
         return true;
 
+    if (m_mmx && two_byte && IsMMX(opcode))
+        return opcode != 0x77;
+
     return (k_opcode_encoding[two_byte ? 256 + opcode : opcode] & k_i386_encoding_modrm) != 0;
 }
 

@@ -572,6 +572,10 @@ void I386::Init486Forms()
     SetForms(0x124, 0x124, I486_GROUP, I486_GROUP_TEST, 0, 0, 0);
     SetForms(0x126, 0x126, I486_FIXED, 4, 4, 0, 0);
 
+    // RDPMC and MOVD r32,mm
+    SetForms(0x133, 0x133, I486_KEEP, 0, 0, k_eax | k_edx, 0);
+    SetForms(0x17E, 0x17E, I486_KEEP, 0, 0, 0, k_i486_rm);
+
     // Jcc, SETcc, PUSH and POP FS and GS, CPUID, the bit instructions, SHLD, SHRD, IMUL, CMPXCHG, LSS, LFS, LGS,
     // MOVZX, MOVSX, BSF, BSR, XADD and BSWAP
     SetForms(0x180, 0x18F, I486_JUMP, 1, 3, 0, 0);

@@ -350,7 +350,7 @@ const I386::opcodeptr I386::k_opcodes_0f[256] =
     &I386::OPCodeThunk<&I386::OPCode0F_0x30>,
     &I386::OPCodeThunk<&I386::OPCode0F_0x31>,
     &I386::OPCodeThunk<&I386::OPCode0F_0x32>,
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x33 invalid
+    &I386::OPCodeThunk<&I386::OPCode0F_0x33>,
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x34 invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x35 invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x36 invalid
@@ -398,39 +398,39 @@ const I386::opcodeptr I386::k_opcodes_0f[256] =
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x5E invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x5F invalid
 
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x60 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x61 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x62 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x63 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x64 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x65 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x66 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x67 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x68 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x69 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x6A invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x6B invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x60
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x61
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x62
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x63
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x64
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x65
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x66
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x67
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x68
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x69
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x6A
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x6B
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x6C invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x6D invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x6E invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x6F invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x6E
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x6F
 
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x70 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x71 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x72 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x73 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x74 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x75 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x76 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x77 invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x71
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x72
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x73
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x74
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x75
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x76
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x77
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x78 invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x79 invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x7A invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x7B invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x7C invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x7D invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x7E invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x7F invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x7E
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0x7F
 
     &I386::OPCodeThunk<&I386::OPCode0F_0x80>,
     &I386::OPCodeThunk<&I386::OPCode0F_0x81>,
@@ -518,53 +518,53 @@ const I386::opcodeptr I386::k_opcodes_0f[256] =
     &I386::OPCodeThunk<&I386::OPCode0F_0xCF>,
 
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xD0 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xD1 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xD2 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xD3 invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xD1
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xD2
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xD3
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xD4 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xD5 invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xD5
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xD6 invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xD7 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xD8 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xD9 invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xD8
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xD9
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xDA invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xDB invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xDC invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xDD invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xDB
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xDC
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xDD
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xDE invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xDF invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xDF
 
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xE0 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xE1 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xE2 invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xE1
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xE2
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xE3 invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xE4 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xE5 invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xE5
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xE6 invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xE7 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xE8 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xE9 invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xE8
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xE9
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xEA invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xEB invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xEC invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xED invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xEB
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xEC
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xED
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xEE invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xEF invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xEF
 
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xF0 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xF1 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xF2 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xF3 invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xF1
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xF2
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xF3
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xF4 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xF5 invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xF5
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xF6 invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xF7 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xF8 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xF9 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xFA invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xF8
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xF9
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xFA
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xFB invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xFC invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xFD invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0xFE invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xFC
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xFD
+    &I386::OPCodeThunk<&I386::OPCodes0F_MMX>, // 0xFE
     &I386::OPCodeThunk<&I386::OPCodes_Invalid> // 0xFF invalid
 };

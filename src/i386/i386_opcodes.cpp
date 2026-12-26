@@ -2042,8 +2042,7 @@ bool I386::OPCodes_WAIT()
     if ((m_state.cr0 & 0x0A) == 0x0A)
         return RaiseException(7, I386_EXCEPTION_FAULT);
 
-    if (IsValidPointer(m_x87) && m_x87->IsErrorPending() &&
-        (!IsValidPointer(m_fpu_error_callback) || (m_i486 && (m_state.cr0 & 0x20) != 0)))
+    if (IsValidPointer(m_x87) && IsFPUErrorRaised())
         return RaiseException(16, I386_EXCEPTION_FAULT);
 
     CommitEIP(m_instruction);
@@ -2599,14 +2598,19 @@ bool I386::OPCodes_Escape()
     return true;
 }
 
+bool I386::IsFPUErrorRaised() const
+{
+    return m_x87->IsErrorPending() &&
+        (!IsValidPointer(m_fpu_error_callback) || (m_i486 && (m_state.cr0 & 0x20) != 0));
+}
+
 bool I386::EscapeCoprocessor()
 {
     u8 opcode = m_instruction.opcode;
     u8 modrm = m_instruction.modrm;
 
     // ERROR# is sampled at every ESC but the no-wait control forms
-    if (X87::IsWaiting(opcode, modrm) && m_x87->IsErrorPending() &&
-        (!IsValidPointer(m_fpu_error_callback) || (m_i486 && (m_state.cr0 & 0x20) != 0)))
+    if (X87::IsWaiting(opcode, modrm) && IsFPUErrorRaised())
         return RaiseException(16, I386_EXCEPTION_FAULT);
 
     X87_Operation operation;

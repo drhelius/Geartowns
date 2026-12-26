@@ -720,7 +720,7 @@ INLINE bool I386::MoveControlRegister(u8 special_index, u8 general_index, bool w
     {
         if (!write_special)
             SetRegister(general_index, 32, m_state.cr4);
-        else if ((value & ~k_i386_cr4_writable) != 0)
+        else if ((value & ~m_cr4_writable) != 0)
             return RaiseException(13, I386_EXCEPTION_FAULT, true, 0);
         else
         {

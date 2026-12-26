@@ -66,7 +66,7 @@ bool I386::OPCodes0F_RDTSC()
     if (!m_i586)
         return OPCodes_Invalid();
 
-    u32 clocks = m_state.current_privilege_level == 0 ? 6 : 11;
+    u32 clocks = (m_state.current_privilege_level == 0 ? 6 : 11) + (m_mmx ? 2 : 0);
 
     if (!DecodeAndStart(false, 0, clocks, clocks))
         return false;
@@ -435,6 +435,8 @@ void I386::Init586Forms()
     Set586Forms(0x123, 0x123, I586_GROUP, I586_GROUP_DEBUG_WRITE, 0, k_i586_np, 0);
     Set586Forms(0x130, 0x130, I586_FIXED, 30, 30, k_i586_np, 0);
     Set586Forms(0x132, 0x132, I586_FIXED, 20, 20, k_i586_np, 0);
+    Set586Forms(0x160, 0x17F, I586_FIXED, 1, 1, k_i586_uv, 0);
+    Set586Forms(0x177, 0x177, I586_FIXED, 59, 59, k_i586_np, 0);
     Set586Forms(0x180, 0x18F, I586_JUMP, 1, 1, k_i586_pv, 0);
     Set586Forms(0x190, 0x19F, I586_FIXED, 1, 2, k_i586_np, 0);
     Set586Forms(0x1A0, 0x1A0, I586_FIXED, 1, 1, k_i586_np, 0);
@@ -461,6 +463,7 @@ void I386::Init586Forms()
     Set586Forms(0x1C0, 0x1C1, I586_FIXED, 3, 4, k_i586_np, 0);
     Set586Forms(0x1C7, 0x1C7, I586_FIXED, 10, 10, k_i586_np, 0);
     Set586Forms(0x1C8, 0x1CF, I586_FIXED, 1, 1, k_i586_np, 0);
+    Set586Forms(0x1D0, 0x1FF, I586_FIXED, 1, 1, k_i586_uv, 0);
 
     Set586Group(I586_GROUP_1, 0, 7, I586_FIXED, 1, 3, k_i586_uv, k_i586_rmw);
     Set586Group(I586_GROUP_1, 2, 3, I586_FIXED, 1, 3, k_i586_pu, k_i586_rmw);
@@ -706,7 +709,7 @@ u32 I386::Get586EscapeClocks(const InstructionContext& c, u32& busy) const
     return k_memory[reg];
 }
 
-u32 I386::Get586Pairing(const InstructionContext& c, u32 prefixes)
+u32 I386::Get586Pairing(const InstructionContext& c, u32 prefixes) const
 {
     u32 opcode = c.two_byte ? c.opcode2 : c.opcode;
     const I586_Form& form = Get586Form(c.two_byte, (u8)opcode, c.reg);
@@ -738,7 +741,9 @@ u32 I386::Get586Pairing(const InstructionContext& c, u32 prefixes)
             flags |= k_i586_fxch;
     }
 
-    if (prefixes != 0)
+    bool mmx = m_mmx && c.two_byte && IsMMX(c.opcode2);
+
+    if (m_mmx ? c.segment_override != 0xFF || c.lock || (mmx && c.repeat != 0) : prefixes != 0)
         flags |= k_i586_single;
 
     if (c.memory_operand && !c.two_byte && (c.opcode == 0x80 || c.opcode == 0x81 || c.opcode == 0x83 ||
@@ -753,10 +758,15 @@ u32 I386::Get586Pairing(const InstructionContext& c, u32 prefixes)
             flags |= k_i586_single;
     }
 
-    u32 length = c.next_eip - c.start_eip;
+    u32 length = c.next_eip - c.start_eip - prefixes - (c.repeat != 0 ? 1 : 0);
 
-    if (length > 7 + prefixes + (c.repeat != 0 ? 1 : 0))
+    if (length > (m_mmx ? 11 : 7))
         flags |= k_i586_alone;
+    else if (length > 7)
+        flags |= k_i586_single;
+
+    if (mmx)
+        flags |= GetMMXPairing(c) << k_i586_mmx_position;
 
     return pairing | flags;
 }
@@ -860,8 +870,14 @@ u32 I386::Get586Accesses(const InstructionContext& c)
     }
 }
 
-u32 I386::Count586Prefixes(const InstructionContext& c, u32 prefixes)
+u32 I386::Count586Prefixes(const InstructionContext& c, u32 prefixes) const
 {
+    if (m_mmx)
+    {
+        u32 repeat = c.two_byte && c.repeat != 0 && IsMMX(c.opcode2) ? 1 : 0;
+        return prefixes + prefixes + repeat - MIN(prefixes, (c.segment_override != 0xFF ? 1U : 0U) + (c.lock ? 1U : 0U));
+    }
+
     return prefixes + (c.two_byte && (c.opcode2 & 0xF0) != 0x80 ? 1 : 0);
 }
 
@@ -871,6 +887,19 @@ bool I386::Is586Backward(const InstructionContext& c)
         return (s8)c.immediate < 0;
 
     return c.operand_size == 2 ? (s16)c.immediate < 0 : (s32)c.immediate < 0;
+}
+
+static bool PairsMMX(u32 first, u32 second)
+{
+    if (first == 0 || second == 0)
+        return ((first | second) & k_i586_mmx_memory) == 0;
+
+    u32 destination = first >> 4;
+
+    return (second & k_i586_mmx_memory) == 0 &&
+        (first & second & (k_i586_mmx_shift | k_i586_mmx_multiply)) == 0 &&
+        ((first & k_i586_mmx_written) == 0 ||
+        (destination != ((second >> 4) & 0xF) && destination != (second >> 8)));
 }
 
 u32 I386::Pair586(u32 state, u32 pairing, u32 written, u32 clocks, u32 named, u32& charged)
@@ -893,7 +922,7 @@ u32 I386::Pair586(u32 state, u32 pairing, u32 written, u32 clocks, u32 named, u3
         if (((state & pairing) & (k_i586_push | k_i586_pop)) != 0)
             dependent &= ~(1U << I386_REG_ESP);
 
-        if (dependent == 0)
+        if (dependent == 0 && PairsMMX(state >> 24, (pairing >> k_i586_mmx_position) & 0xFFF))
         {
             u32 first = (state >> 16) & 0xFF;
             charged = (clocks > first ? clocks - first : 0) + ((state & pairing & k_i586_rmw) != 0 ? 2 : 0);
@@ -913,7 +942,7 @@ u32 I386::Pair586(u32 state, u32 pairing, u32 written, u32 clocks, u32 named, u3
         return 0;
 
     return k_i586_open | (pairing & (k_i586_push | k_i586_pop | k_i586_rmw)) | ((written & 0xFF) << 8) |
-        (MIN(clocks, 255U) << 16);
+        (MIN(clocks, 255U) << 16) | ((pairing >> k_i586_mmx_position) << 24);
 }
 
 u32 I386::Wait586FPU(u32 start, u32 busy)
@@ -1027,7 +1056,7 @@ void I386::Apply586Clocks(const Static586* known)
     u32 stalls = prefixes + ((m_486_written & address) != 0 ? 1 : 0);
 
     if (jump && taken != Is586Backward(c))
-        stalls += paired && form.kind == I586_JUMP ? 4 : 3;
+        stalls += (paired && form.kind == I586_JUMP ? 4 : 3) + (m_mmx ? 1 : 0);
 
     if (escape && !Is586FPUFree(c))
         stalls += Wait586FPU(m_io_start_cycles, busy);

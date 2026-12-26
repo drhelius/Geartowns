@@ -170,7 +170,7 @@ bool DynarecEmitter::Compile(I386::DynarecBlock& block, u32 available, u32 instr
     const Instruction& first = m_instructions[0];
     block.shadow_entry = first.kind != DYNAREC_NATIVE ? k_dynarec_shadow_keep :
         !first.memory && first.guard_count == 0 ? k_dynarec_shadow_count : k_dynarec_shadow_none;
-    block.first_pairing = m_i586 ? I386::Get586Pairing(first.context,
+    block.first_pairing = m_i586 ? m_cpu->Get586Pairing(first.context,
         I386::Count486Prefixes(first.host, first.context.next_eip - first.context.start_eip)) : 0;
     block.first_named = m_i586 ? (u8)I386::Get586Named(first.context) : 0;
 
@@ -969,6 +969,13 @@ void DynarecEmitter::Classify(Instruction& instruction)
             instruction.kind = DYNAREC_HELPER;
         else if (m_cpu->m_i586 && (opcode2 == 0x31 || opcode2 == 0xC7))
             instruction.kind = DYNAREC_HELPER;
+        else if (m_cpu->m_mmx && I386::IsMMX(opcode2) && I386::GetMMXOperation(c) != 0)
+        {
+            if (k_dynarec_x87_moves)
+                SetNative(instruction, 0, true);
+            else
+                instruction.kind = DYNAREC_HELPER;
+        }
         else
             instruction.ends_block = true;
 
@@ -1445,9 +1452,9 @@ void DynarecEmitter::Set586Clocks(Instruction& instruction)
 {
     const I386::InstructionContext& c = instruction.context;
     u32 prefixes = I386::Count486Prefixes(m_cpu->m_passive_bytes, c.next_eip - c.start_eip);
-    u32 pairing = I386::Get586Pairing(c, prefixes);
+    u32 pairing = m_cpu->Get586Pairing(c, prefixes);
     u32 written = I386::Get486Written(c);
-    u32 stall_prefixes = I386::Count586Prefixes(c, prefixes);
+    u32 stall_prefixes = m_cpu->Count586Prefixes(c, prefixes);
     u32 accesses = I386::Get586Accesses(c);
     u32 named = I386::Get586Named(c);
     u32 address = I386::Get586Address(c);
@@ -1500,18 +1507,17 @@ void DynarecEmitter::Set586Clocks(Instruction& instruction)
 
     u32 charged = 0;
     u32 charged_taken = 0;
-    u32 state = I386::Pair586(m_586_pair, pairing, written | implicit, clocks, I386::Get586Named(c), charged);
-    I386::Pair586(m_586_pair, pairing, written | implicit, taken, I386::Get586Named(c), charged_taken);
+    u32 state = I386::Pair586(m_586_pair, pairing, written | implicit, clocks, named, charged);
+    I386::Pair586(m_586_pair, pairing, written | implicit, taken, named, charged_taken);
     bool paired = (state & k_i586_paired) != 0;
-    u32 stalls = I386::Count586Prefixes(c, prefixes) +
-        (m_count > 0 && (m_586_agi & I386::Get586Address(c)) != 0 ? 1 : 0);
-    u32 penalty = paired && !loop ? 4 : 3;
+    u32 stalls = stall_prefixes + (m_count > 0 && (m_586_agi & address) != 0 ? 1 : 0);
+    u32 penalty = (paired && !loop ? 4 : 3) + (m_cpu->m_mmx ? 1 : 0);
     bool backward = jump && I386::Is586Backward(c);
 
     instruction.pair_before = m_586_pair;
     instruction.pair_after = state & ~k_i586_paired;
     instruction.weight_before = m_586_weight;
-    instruction.weight_after = m_586_weight + (native ? I386::Get586Accesses(c) * m_cpu->m_586_memory_wait : 0);
+    instruction.weight_after = m_586_weight + (native ? accesses * m_cpu->m_586_memory_wait : 0);
     instruction.written = (u8)(paired ? m_586_agi | written : written);
 
     if (instruction.live_register)
@@ -3681,6 +3687,8 @@ void DynarecEmitter::EmitNative(Instruction& instruction, int index)
             EmitLoadFarPointer(instruction, opcode2 == 0xB4 ? I386_SEGMENT_FS : I386_SEGMENT_GS);
         else if (opcode2 == 0xAF)
             EmitMultiply(instruction, width, 0x200 | (c.reg << 12), 0);
+        else if (I386::IsMMX(opcode2))
+            EmitMMX(instruction);
         else
             EmitMOVX(instruction, opcode2 == 0xB6 || opcode2 == 0xBE ? 8 : 16, opcode2 >= 0xBE);
 
@@ -4365,6 +4373,23 @@ void DynarecEmitter::EmitEscape(Instruction& instruction)
     jit_finishi((jit_pointer_t)&I386::DynarecEscape);
 }
 
+void DynarecEmitter::EmitLoad64(int r, int address, int temp)
+{
+    LoadHost(r, address, 32);
+    jit_addi(address, address, 4);
+    LoadHost(temp, address, 32);
+    jit_lshi(temp, temp, 32);
+    jit_orr(r, r, temp);
+}
+
+void DynarecEmitter::EmitStore64(int address, int r, int temp, int temp2)
+{
+    StoreHost(address, r, 32, temp);
+    jit_rshi_u(temp2, r, 32);
+    jit_addi(address, address, 4);
+    StoreHost(address, temp2, 32, temp);
+}
+
 u8 DynarecEmitter::EmitEscapeOperand(Instruction& instruction, u32 size, int access)
 {
     u8 segment = EmitEffectiveOffset(DR_T0, DR_T1, instruction);
@@ -4421,13 +4446,7 @@ void DynarecEmitter::EmitX87Load(Instruction& instruction, u32 first_mask)
     u8 segment = EmitEscapeOperand(instruction, size, DYNAREC_READ);
 
     if (size == 8)
-    {
-        LoadHost(DR_T4, DR_T0, 32);
-        jit_addi(DR_T0, DR_T0, 4);
-        LoadHost(DR_T1, DR_T0, 32);
-        jit_lshi(DR_T1, DR_T1, 32);
-        jit_orr(DR_T4, DR_T4, DR_T1);
-    }
+        EmitLoad64(DR_T4, DR_T0, DR_T1);
     else
         LoadHost(DR_T4, DR_T0, (int)size * 8);
 
@@ -4603,14 +4622,10 @@ void DynarecEmitter::EmitX87Store(Instruction& instruction, u32 first_mask)
     if (slow_store)
         jit_patch_at(jit_beqi(DR_T0, 0), slow_host);
 
-    StoreHost(DR_T0, DR_X1, 32, DR_T1);
-
     if (wide)
-    {
-        jit_rshi_u(DR_T2, DR_X1, 32);
-        jit_addi(DR_T0, DR_T0, 4);
-        StoreHost(DR_T0, DR_T2, 32, DR_T1);
-    }
+        EmitStore64(DR_T0, DR_X1, DR_T1, DR_T2);
+    else
+        StoreHost(DR_T0, DR_X1, 32, DR_T1);
 
     EmitX87StoreState(c, segment);
     jit_patch_at(jit_jmpi(), done);
@@ -5101,6 +5116,121 @@ void DynarecEmitter::EmitX87Address(int r, int base, int physical)
 
     jit_addr(r, r, base);
     jit_addi(r, r, registers);
+}
+
+void DynarecEmitter::EmitMMX(Instruction& instruction)
+{
+    const I386::InstructionContext& c = instruction.context;
+    intptr_t state = (intptr_t)((const u8*)m_cpu->m_x87->GetState() - (const u8*)m_cpu->m_x87);
+    intptr_t status = state + (intptr_t)offsetof(X87::X87_State, status);
+    intptr_t registers = state + (intptr_t)offsetof(X87::X87_State, registers);
+    intptr_t significand = (intptr_t)offsetof(X87::X87_Register, significand);
+    intptr_t exponent = (intptr_t)offsetof(X87::X87_Register, sign_exponent);
+    u8 operation = I386::GetMMXOperation(c);
+    bool immediate = operation != c.opcode2;
+    bool empty = operation == k_mmx_emms;
+    bool store = operation == k_mmx_movd_store || operation == k_mmx_movq_store;
+    bool move = operation == k_mmx_movd_load || operation == k_mmx_movq_load;
+    bool wide = I386::GetMMXOperandSize(operation) == 8;
+    int destination = immediate || store ? c.rm : c.reg;
+    intptr_t source = registers + (intptr_t)(c.rm * sizeof(X87::X87_Register));
+    intptr_t target = registers + (intptr_t)(destination * sizeof(X87::X87_Register));
+
+    if (store)
+        source = registers + (intptr_t)(c.reg * sizeof(X87::X87_Register));
+
+    LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_state.cr0));
+    jit_andi(DR_T0, DR_T0, 0x0C);
+    jit_patch_at(jit_bnei(DR_T0, 0), instruction.fallback);
+    jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
+    jit_ldxi_us(DR_T1, DR_T0, status);
+    jit_andi(DR_T1, DR_T1, 0x0080);
+    jit_patch_at(jit_bnei(DR_T1, 0), instruction.fallback);
+
+    if (c.memory_operand)
+    {
+        EmitEscapeOperand(instruction, wide ? 8 : 4, store ? DYNAREC_WRITE : DYNAREC_READ);
+
+        if (store)
+        {
+            jit_ldxi(DR_T1, DR_CPU, Offset(&m_cpu->m_x87));
+            jit_ldxi(DR_X1, DR_T1, source + significand);
+
+            if (wide)
+                EmitStore64(DR_T0, DR_X1, DR_T1, DR_T2);
+            else
+                StoreHost(DR_T0, DR_X1, 32, DR_T1);
+        }
+        else if (wide)
+            EmitLoad64(DR_X1, DR_T0, DR_T1);
+        else
+            LoadHost(DR_X1, DR_T0, 32);
+
+        jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
+    }
+    else if (immediate)
+        jit_movi(DR_X1, (jit_word_t)c.immediate);
+    else if (operation == k_mmx_movd_load)
+        LoadRegister(DR_X1, c.rm, 32);
+    else if (!empty)
+        jit_ldxi(DR_X1, DR_T0, source + significand);
+
+    if (store && !c.memory_operand && !wide)
+        StoreRegister(c.rm, 32, DR_X1);
+
+    jit_ldxi_us(DR_T1, DR_T0, status);
+    jit_andi(DR_T1, DR_T1, ~0x3800);
+    jit_stxi_s(status, DR_T0, DR_T1);
+    jit_movi(DR_T1, empty ? 0xFFFF : 0);
+    jit_stxi_s(state + (intptr_t)offsetof(X87::X87_State, tag), DR_T0, DR_T1);
+
+    if (empty || (store && (c.memory_operand || !wide)))
+        return;
+
+    if (immediate && (operation == k_mmx_shift_right || operation == k_mmx_shift_left))
+    {
+        jit_ldxi(DR_X1, DR_T0, target + significand);
+
+        if (c.immediate > 63)
+            jit_movi(DR_X1, 0);
+        else if (operation == k_mmx_shift_right)
+            jit_rshi_u(DR_X1, DR_X1, (jit_word_t)c.immediate);
+        else
+            jit_lshi(DR_X1, DR_X1, (jit_word_t)c.immediate);
+    }
+    else if (!store && !move)
+    {
+        jit_ldxi(DR_T2, DR_T0, target + significand);
+
+        switch (operation)
+        {
+            case k_mmx_and:
+                jit_andr(DR_X1, DR_X1, DR_T2);
+                break;
+            case k_mmx_and_not:
+                jit_comr(DR_T2, DR_T2);
+                jit_andr(DR_X1, DR_X1, DR_T2);
+                break;
+            case k_mmx_or:
+                jit_orr(DR_X1, DR_X1, DR_T2);
+                break;
+            case k_mmx_xor:
+                jit_xorr(DR_X1, DR_X1, DR_T2);
+                break;
+            default:
+                jit_prepare();
+                jit_pushargr(DR_T2);
+                jit_pushargr(DR_X1);
+                jit_finishi((jit_pointer_t)I386::GetMMXFunction(operation));
+                jit_retval(DR_X1);
+                jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
+                break;
+        }
+    }
+
+    jit_stxi(target + significand, DR_T0, DR_X1);
+    jit_movi(DR_T1, 0xFFFF);
+    jit_stxi_s(target + exponent, DR_T0, DR_T1);
 }
 
 // CL for D2 and D3, the live immediate for C0 and C1, masked to 5 bits

@@ -103,6 +103,7 @@ GeartownsCore::GeartownsCore()
     m_machine_settings.ram_mb = GT_MACHINE_AUTO;
     m_machine_settings.fpu = GT_MACHINE_AUTO;
     m_machine_settings.midi_card = GT_MACHINE_AUTO;
+    m_machine_settings.prefetch = 0;
     m_machine_settings.speed_mode = GT_MACHINE_AUTO;
     InitPointer(m_auto_entry);
     m_auto_three_mode = false;
@@ -917,6 +918,7 @@ bool GeartownsCore::IsMachineConfigPending()
         (m_pending_machine_config.scsi != m_machine_config.scsi) ||
         (m_pending_machine_config.fpu != m_machine_config.fpu) ||
         (m_pending_machine_config.midi_card != m_machine_config.midi_card) ||
+        (m_pending_machine_config.prefetch != m_machine_config.prefetch) ||
         (m_pending_machine_config.speed_mode != m_machine_config.speed_mode);
 }
 
@@ -1947,7 +1949,7 @@ bool GeartownsCore::LoadState(std::istream& stream, GT_SaveState_Media* media)
         (m_machine_config.cpu == machine_config.cpu) && (m_machine_config.ram_size == machine_config.ram_size) &&
         (m_machine_config.floppy_drives == machine_config.floppy_drives) &&
         (m_machine_config.scsi == machine_config.scsi) && (m_machine_config.fpu == machine_config.fpu) &&
-        (m_machine_config.midi_card == machine_config.midi_card);
+        (m_machine_config.midi_card == machine_config.midi_card) && (m_machine_config.prefetch == machine_config.prefetch);
 
     if (!same_machine)
         return FailState("Save state is for another machine configuration");
@@ -2168,6 +2170,9 @@ void GeartownsCore::Serialize(StateSerializer& serializer, GT_Machine_Config& co
         G_SERIALIZE(serializer, config.midi_card);
     else
         config.midi_card = false;
+
+    if (version >= GT_SAVESTATE_PREFETCH_VERSION)
+        G_SERIALIZE(serializer, config.prefetch);
 }
 
 void GeartownsCore::SerializeMedia(StateSerializer& serializer, GT_SaveState_Media& media, u32 version)
@@ -2222,6 +2227,7 @@ void GeartownsCore::SanitizeMachineConfig(GT_Machine_Config& config)
         (config.scsi && (config.model == GT_MACHINE_MODEL1_2));
 
     config.midi_card = config.midi_card && (config.model != GT_MACHINE_MARTY);
+    config.prefetch = config.prefetch && (k_machine_cpus[profile.cpu].family < 5);
 
     if ((profile.features & GT_MACHINE_FEATURE_SPEED_CONTROL) == 0)
         config.speed_mode = GT_MACHINE_AUTO;
@@ -2482,6 +2488,7 @@ void GeartownsCore::ResolveMachineConfig()
     config.scsi = HasHardDisks();
     config.fpu = !auto_fpu && (m_machine_settings.fpu != 0);
     config.midi_card = !auto_midi && (m_machine_settings.midi_card != 0);
+    config.prefetch = m_machine_settings.prefetch > 0;
     config.speed_mode = auto_speed ? GT_MACHINE_AUTO : m_machine_settings.speed_mode != 0 ? 1 : 0;
     report.model = auto_model ? GT_MACHINE_SOURCE_DEFAULT : GT_MACHINE_SOURCE_USER;
     report.cpu_clock = auto_cpu ? GT_MACHINE_SOURCE_MODEL : GT_MACHINE_SOURCE_USER;
@@ -2694,6 +2701,7 @@ void GeartownsCore::ApplyMachineConfig()
         const GT_Machine_CPU_Info& cpu = k_machine_cpus[m_machine_config.cpu];
         m_x87->Init(cpu.family >= 4 ? X87_FLAVOR_80486 : X87_FLAVOR_80387);
         m_i386->SetCPU(cpu);
+        m_i386->SetPrefetchQueue(m_machine_config.prefetch);
         m_i386->SetFPU(m_machine_config.fpu ? m_x87 : NULL);
     }
 

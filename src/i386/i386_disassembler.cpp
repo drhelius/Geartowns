@@ -1332,6 +1332,12 @@ bool I386::IsDisassemblerRecordCurrent(const I386_Disassembler_Record& record, c
         (code_segment.attributes & I386_SEGMENT_PRESENT) == 0 || (u64)record.eip + record.size - 1 > code_segment.limit)
         return false;
 
+    u8 queued[GT_I386_MAX_INSTRUCTION_LENGTH];
+    u32 count = 0;
+
+    if (PeekNextPrefetch(code_segment, record.eip, queued, count))
+        return (u32)record.size <= count && memcmp(queued, record.opcodes, (size_t)record.size) == 0;
+
     u32 physical = 0;
 
     // An instruction inside one page is checked through a single translation

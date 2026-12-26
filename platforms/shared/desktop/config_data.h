@@ -25,7 +25,7 @@
 #include "geartowns.h"
 #include "input/gamepad_keys.h"
 
-static const int config_version = 11;
+static const int config_version = 12;
 static const int config_minimum_version = 5;
 static const int config_max_recent_roms = 10;
 static const int config_max_recent_floppies = 10;
@@ -153,6 +153,7 @@ struct config_Machine
     int fpu;
     int speed_mode;
     int midi_card;
+    bool prefetch;
     std::string firmware_paths[GT_MACHINE_COUNT];
 };
 

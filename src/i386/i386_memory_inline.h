@@ -101,6 +101,12 @@ INLINE const I386::TLBEntry& I386::GetTLBEntry(u32 linear) const
     return m_tlb[(linear >> 12) & (I386_TLB_SIZE - 1)];
 }
 
+// Where the prefetch queue starts when the next instruction is at an EIP, from where it was last filled
+INLINE u32 I386::GetPrefetchStart(u32 next) const
+{
+    return next - (next - m_prefetch_origin) % (m_prefetch_size - k_i386_prefetch_keep);
+}
+
 INLINE bool I386::IsTLBHit(const TLBEntry& entry, u32 linear) const
 {
     return (entry.flags & k_i386_tlb_valid) != 0 && entry.linear_page == (linear & 0xFFFFF000U);

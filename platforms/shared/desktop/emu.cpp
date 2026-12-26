@@ -1093,6 +1093,7 @@ void emu_apply_machine_settings(void)
     settings.fpu = emu_game_get(Emu_Game_Setting_FPU);
     settings.speed_mode = emu_game_get(Emu_Game_Setting_SpeedMode);
     settings.midi_card = emu_game_get(Emu_Game_Setting_MidiCard);
+    settings.prefetch = emu_game_get(Emu_Game_Setting_PrefetchQueue);
     geartowns->SetMachineSettings(settings);
 }
 

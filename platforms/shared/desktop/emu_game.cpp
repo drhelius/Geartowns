@@ -66,7 +66,7 @@ struct Game_State
 
 static const int k_game_max_values = 64;
 static const char* const k_game_setting_keys[Emu_Game_Setting_GamepadKeys1] = { "Model", "CPUSpeed", "RAM", "FPU", "SpeedMode",
-    "MIDICard", "Port1", "Port2", "Port1Keyboard", "Port2Keyboard", "CDROMSpeed", "FastDiskTiming", "MIDIMusic",
+    "MIDICard", "PrefetchQueue", "Port1", "Port2", "Port1Keyboard", "Port2Keyboard", "CDROMSpeed", "FastDiskTiming", "MIDIMusic",
     "Gamepad1Use", "Gamepad2Use", "Gamepad1Mouse", "Gamepad2Mouse", "Gamepad1MouseSpeed", "Gamepad2MouseSpeed",
     "Gamepad1DeadZone", "Gamepad2DeadZone" };
 
@@ -798,6 +798,9 @@ static int get_user(int setting)
     if (setting == Emu_Game_Setting_FastDiskTiming)
         return config_emulator.hard_disk_fast_timing ? 1 : 0;
 
+    if (setting == Emu_Game_Setting_PrefetchQueue)
+        return config_machine.prefetch ? 1 : 0;
+
     return *get_user_value(setting);
 }
 
@@ -805,6 +808,8 @@ static void set_user(int setting, int value)
 {
     if (setting == Emu_Game_Setting_FastDiskTiming)
         config_emulator.hard_disk_fast_timing = value != 0;
+    else if (setting == Emu_Game_Setting_PrefetchQueue)
+        config_machine.prefetch = value != 0;
     else
         *get_user_value(setting) = value;
 }

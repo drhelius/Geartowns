@@ -311,7 +311,7 @@ INLINE bool I386::FitsDynarecBlock(const DynarecBlock& block, u64 used, u32 budg
 
 // RunFor with translated blocks: the interpreter steps whatever no block covers, with the same loop condition,
 // step epilogue and interrupt checks, so the slice ends at the same instruction as in RunFor
-template<int timing>
+template<int timing, bool queued>
 I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& context, bool nmi_pending, bool intr_pending)
 {
     I386_Run_Result total = {};
@@ -341,8 +341,9 @@ I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& contex
             // With an interrupt pending, a block starts only where it isn't ready and no shadow is pending, and leaves
             // where the shadow or IF could change that. With none pending, nothing makes one ready and shadows run in
             // blocks. The instruction at EIP runs next unless the pending bus time ends the slice first
-            if (likely(!interrupt_pending) ||
-                (m_state.interrupt_shadow_steps == 0 && !IsInterruptReady(nmi_pending, intr_pending)))
+            if ((likely(!interrupt_pending) ||
+                (m_state.interrupt_shadow_steps == 0 && !IsInterruptReady(nmi_pending, intr_pending))) &&
+                (!queued || CanRunPrefetchBlock(m_state.eip)))
                 block = FindDynarecBlock(entry, (timing & I386_TIMING_BUS) == 0 ||
                     clocks + context.wait_cycles + GetBusPending() < cycle_budget);
 
@@ -372,6 +373,9 @@ I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& contex
                 m_step.instruction_completed = true;
                 m_step.end_batch = false;
                 m_step.exception = false;
+
+                if (queued)
+                    EnterPrefetchBlock(m_state.eip);
 
                 u32 exit = m_dynarec_entry(this, block->code);
                 u32 last = m_dynarec_current;
@@ -435,7 +439,10 @@ I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& contex
                 continue;
             }
 
-            if (!RunFastStep<timing>(total, context, clocks, steps, completed, interrupt_pending, nmi_pending, intr_pending,
+            if (queued)
+                BufferPrefetch(m_state.eip);
+
+            if (!RunFastStep<timing, queued>(total, context, clocks, steps, completed, interrupt_pending, nmi_pending, intr_pending,
                 cycle_budget))
                 break;
 
@@ -453,7 +460,10 @@ I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& contex
             total.steps = steps;
             total.instruction_completed = completed;
 
-            bool more = RunForSlowStep(total, cycle_budget, nmi_pending, intr_pending);
+            if (queued)
+                BufferPrefetch(m_state.eip);
+
+            bool more = RunForSlowStep<queued>(total, cycle_budget, nmi_pending, intr_pending);
 
             clocks = total.cycles;
             steps = total.steps;
@@ -463,6 +473,9 @@ I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& contex
                 break;
         }
     }
+
+    if (queued)
+        BufferPrefetch(m_state.eip);
 
     m_dynarec_cool_clocks += clocks;
 
@@ -477,15 +490,23 @@ I386_Run_Result I386::RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& contex
     return total;
 }
 
-template I386_Run_Result I386::RunDynarec<I386_TIMING_386>(u32 cycle_budget, GT_Bus_Access_Context& context,
+template I386_Run_Result I386::RunDynarec<I386_TIMING_386, false>(u32 cycle_budget, GT_Bus_Access_Context& context,
     bool nmi_pending, bool intr_pending);
-template I386_Run_Result I386::RunDynarec<I386_TIMING_BUS>(u32 cycle_budget, GT_Bus_Access_Context& context,
+template I386_Run_Result I386::RunDynarec<I386_TIMING_BUS, false>(u32 cycle_budget, GT_Bus_Access_Context& context,
     bool nmi_pending, bool intr_pending);
-template I386_Run_Result I386::RunDynarec<I386_TIMING_486>(u32 cycle_budget, GT_Bus_Access_Context& context,
+template I386_Run_Result I386::RunDynarec<I386_TIMING_486, false>(u32 cycle_budget, GT_Bus_Access_Context& context,
     bool nmi_pending, bool intr_pending);
-template I386_Run_Result I386::RunDynarec<I386_TIMING_486_BUS>(u32 cycle_budget, GT_Bus_Access_Context& context,
+template I386_Run_Result I386::RunDynarec<I386_TIMING_486_BUS, false>(u32 cycle_budget, GT_Bus_Access_Context& context,
     bool nmi_pending, bool intr_pending);
-template I386_Run_Result I386::RunDynarec<I386_TIMING_586>(u32 cycle_budget, GT_Bus_Access_Context& context,
+template I386_Run_Result I386::RunDynarec<I386_TIMING_586, false>(u32 cycle_budget, GT_Bus_Access_Context& context,
+    bool nmi_pending, bool intr_pending);
+template I386_Run_Result I386::RunDynarec<I386_TIMING_386, true>(u32 cycle_budget, GT_Bus_Access_Context& context,
+    bool nmi_pending, bool intr_pending);
+template I386_Run_Result I386::RunDynarec<I386_TIMING_BUS, true>(u32 cycle_budget, GT_Bus_Access_Context& context,
+    bool nmi_pending, bool intr_pending);
+template I386_Run_Result I386::RunDynarec<I386_TIMING_486, true>(u32 cycle_budget, GT_Bus_Access_Context& context,
+    bool nmi_pending, bool intr_pending);
+template I386_Run_Result I386::RunDynarec<I386_TIMING_486_BUS, true>(u32 cycle_budget, GT_Bus_Access_Context& context,
     bool nmi_pending, bool intr_pending);
 
 // A block starts with a shadow pending only while no interrupt is pending. A helper first counts the shadow down
@@ -1163,7 +1184,7 @@ void I386::CoolDynarecPages()
 // Runs one instruction of a block in the interpreter, as the fast loop of RunFor does
 // Returns zero while the block can go on: nothing ended the batch, the code window and the block are still valid
 // and the slice budget covers every instruction up to the next check
-template<bool i486>
+template<bool i486, bool queued>
 uintptr_t I386::DynarecStep(I386* cpu, uintptr_t check, uintptr_t native_clocks, uintptr_t before,
     uintptr_t settle, uintptr_t revert, uintptr_t memory, uintptr_t pairing, uintptr_t packed)
 {
@@ -1196,7 +1217,7 @@ uintptr_t I386::DynarecStep(I386* cpu, uintptr_t check, uintptr_t native_clocks,
     if (i486)
         cpu->Capture486Step();
 
-    if (unlikely(!cpu->ExecuteOPCode()))
+    if (unlikely(!cpu->ExecuteOPCode<queued>()))
         cpu->CompleteFault(old_task);
     else if (i486 && cpu->m_i586_timing && (step.instruction_completed || cpu->m_state.repeat.active))
     {
@@ -1261,6 +1282,9 @@ uintptr_t I386::DynarecStep(I386* cpu, uintptr_t check, uintptr_t native_clocks,
             return 1;
     }
 
+    if (queued && !cpu->ResumePrefetchBlock(cpu->m_state.eip))
+        return 1;
+
     if (revert != 0)
     {
         cpu->m_bus_fraction -= cpu->GetDynarecBusTime(*(const DynarecBusRun*)revert, level);
@@ -1270,9 +1294,13 @@ uintptr_t I386::DynarecStep(I386* cpu, uintptr_t check, uintptr_t native_clocks,
     return 0;
 }
 
-template uintptr_t I386::DynarecStep<false>(I386* cpu, uintptr_t check, uintptr_t native_clocks, uintptr_t before,
+template uintptr_t I386::DynarecStep<false, false>(I386* cpu, uintptr_t check, uintptr_t native_clocks, uintptr_t before,
     uintptr_t settle, uintptr_t revert, uintptr_t memory, uintptr_t pairing, uintptr_t packed);
-template uintptr_t I386::DynarecStep<true>(I386* cpu, uintptr_t check, uintptr_t native_clocks, uintptr_t before,
+template uintptr_t I386::DynarecStep<true, false>(I386* cpu, uintptr_t check, uintptr_t native_clocks, uintptr_t before,
+    uintptr_t settle, uintptr_t revert, uintptr_t memory, uintptr_t pairing, uintptr_t packed);
+template uintptr_t I386::DynarecStep<false, true>(I386* cpu, uintptr_t check, uintptr_t native_clocks, uintptr_t before,
+    uintptr_t settle, uintptr_t revert, uintptr_t memory, uintptr_t pairing, uintptr_t packed);
+template uintptr_t I386::DynarecStep<true, true>(I386* cpu, uintptr_t check, uintptr_t native_clocks, uintptr_t before,
     uintptr_t settle, uintptr_t revert, uintptr_t memory, uintptr_t pairing, uintptr_t packed);
 
 bool I386::Pairs586Entry(const DynarecBlock& block)

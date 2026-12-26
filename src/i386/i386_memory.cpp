@@ -1085,6 +1085,15 @@ NO_INLINE void I386::OpenCodeWindow(u32 eip, bool fetch)
 // page, which then opens a new window. Pages without host memory are read through the bus one byte at a time
 NO_INLINE bool I386::FetchCodeSlow8(InstructionContext& instruction, u8& value)
 {
+    if (m_prefetch_size != 0)
+        return FetchPrefetch8(instruction, value);
+
+    return FetchCodeMemory8(instruction, value, NULL);
+}
+
+// queued: the byte the prefetch queue holds, which needs no read where memory isn't in the host
+bool I386::FetchCodeMemory8(InstructionContext& instruction, u8& value, const u8* queued)
+{
     u32 length = instruction.next_eip - instruction.start_eip;
 
     if (length >= GT_I386_MAX_INSTRUCTION_LENGTH)
@@ -1119,7 +1128,7 @@ NO_INLINE bool I386::FetchCodeSlow8(InstructionContext& instruction, u8& value)
 
     if (!IsValidPointer(page))
     {
-        value = m_memory->Read8Physical(physical, context);
+        value = IsValidPointer(queued) ? *queued : m_memory->Read8Physical(physical, context);
         instruction.next_eip++;
         return true;
     }

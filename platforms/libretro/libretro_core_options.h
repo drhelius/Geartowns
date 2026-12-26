@@ -592,6 +592,20 @@ struct retro_core_option_v2_definition option_defs_us[] = {
         "auto"
     },
     {
+        "geartowns_prefetch",
+        "CPU Prefetch Queue (restart)",
+        NULL,
+        "Runs the instructions a game has just overwritten from the CPU's prefetch queue, as real 386s and 486s do. The Pentium models have no use for it.",
+        NULL,
+        "system",
+        {
+            { "disabled", "Off" },
+            { "enabled",  "On" },
+            { NULL, NULL },
+        },
+        "disabled"
+    },
+    {
         "geartowns_midi_card",
         "MIDI Card (restart)",
         NULL,

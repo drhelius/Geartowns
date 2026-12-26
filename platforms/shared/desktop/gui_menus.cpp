@@ -99,6 +99,7 @@ static void menu_machine_ram(const GT_Machine_Profile& profile);
 static void menu_machine_fpu(const GT_Machine_Profile& profile);
 static void menu_machine_speed_mode(const GT_Machine_Profile& profile);
 static void menu_machine_midi_card(const GT_Machine_Profile& profile);
+static void menu_machine_prefetch(const GT_Machine_Profile& profile);
 static const char* get_machine_fpu_text(const GT_Machine_Profile& profile);
 static void menu_machine_hardware(const GT_Machine_Config& config);
 static void get_machine_hardware(const GT_Machine_Config& config, char* text, size_t text_size);
@@ -1017,6 +1018,7 @@ static void menu_machine(void)
     menu_machine_fpu(profile);
     menu_machine_speed_mode(profile);
     menu_machine_midi_card(profile);
+    menu_machine_prefetch(profile);
     menu_machine_hardware(machine);
 
     ImGui::Separator();
@@ -1458,6 +1460,28 @@ static void menu_machine_midi_card(const GT_Machine_Profile& profile)
 
     ImGui::PopItemWidth();
     ImGui::EndMenu();
+}
+
+static void menu_machine_prefetch(const GT_Machine_Profile& profile)
+{
+    bool prefetch = emu_game_get(Emu_Game_Setting_PrefetchQueue) != 0;
+    bool pushed = gui_push_game_source_color(Emu_Game_Setting_PrefetchQueue);
+
+    if (ImGui::MenuItem("Prefetch Queue", "", &prefetch, k_machine_cpus[profile.cpu].family < 5))
+        emu_game_set(Emu_Game_Setting_PrefetchQueue, prefetch ? 1 : 0);
+
+    if (pushed)
+        ImGui::PopStyleColor();
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    {
+        ImGui::BeginTooltip();
+        ImGui::Text("Runs code a game has just overwritten, as real 386s and 486s do.");
+        ImGui::Text("Not on the Pentium models.");
+        ImGui::Text("Reset the emulator to apply changes.");
+        gui_draw_game_source_tooltip(Emu_Game_Setting_PrefetchQueue);
+        ImGui::EndTooltip();
+    }
 }
 
 static const char* get_machine_fpu_text(const GT_Machine_Profile& profile)

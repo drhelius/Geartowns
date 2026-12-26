@@ -316,6 +316,10 @@ bool DynarecEmitter::Decode(u32 available, u32 instruction_limit)
         if (position + length > k_dynarec_max_bytes)
             break;
 
+        // The prefetch queue stays in the page of the block, whose writes the CPU sees
+        if (m_cpu->m_prefetch_size != 0 && position + length + m_cpu->m_prefetch_size > available)
+            break;
+
         // The disassembler may decode again from its own copy of the bytes, so the instruction keeps where they are
         instruction.host = block.host + position;
         GetOperandBytes(instruction, instruction.host);
@@ -2216,8 +2220,7 @@ void DynarecEmitter::EmitColdPath(const ColdPath& cold)
             jit_movi(cold.host, 0);
             break;
         case DYNAREC_COLD_SLOW_STORE:
-            jit_movi(DR_T2, m_i486 ? (jit_word_t)(uintptr_t)&I386::DynarecSlowStore<true> :
-                (jit_word_t)(uintptr_t)&I386::DynarecSlowStore<false>);
+            jit_movi(DR_T2, (jit_word_t)GetSlowStore());
             jit_prepare();
             jit_pushargr(DR_CPU);
             jit_pushargr(DR_T1);
@@ -2766,6 +2769,12 @@ void DynarecEmitter::ExitLinked(int steps, u32 clocks, u32 flags, int slot, cons
 
 void DynarecEmitter::ExitLearned(int steps, u32 clocks, u32 flags, const BusRun* run)
 {
+    if (m_cpu->m_prefetch_size != 0)
+    {
+        LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_state.eip));
+        jit_stxi_i(Offset(&m_cpu->m_prefetch_origin), DR_CPU, DR_T0);
+    }
+
     if (!m_i486)
     {
         Exit(steps, clocks, flags, run);
@@ -2975,13 +2984,51 @@ void DynarecEmitter::StoreEIP(u32 eip)
     jit_stxi_i(Offset(&m_cpu->m_state.eip), DR_CPU, DR_T0);
 }
 
+// A taken transfer fills the prefetch queue at its target
+void DynarecEmitter::StoreTarget(u32 target)
+{
+    StoreEIP(target);
+
+    if (m_cpu->m_prefetch_size != 0)
+        jit_stxi_i(Offset(&m_cpu->m_prefetch_origin), DR_CPU, DR_T0);
+}
+
+uintptr_t DynarecEmitter::GetStep() const
+{
+    if (m_cpu->m_prefetch_size != 0)
+        return m_cpu->m_i486_timing ? (uintptr_t)&I386::DynarecStep<true, true> :
+            (uintptr_t)&I386::DynarecStep<false, true>;
+
+    return m_cpu->m_i486_timing ? (uintptr_t)&I386::DynarecStep<true, false> :
+        (uintptr_t)&I386::DynarecStep<false, false>;
+}
+
+uintptr_t DynarecEmitter::GetSlowStore() const
+{
+    if (m_cpu->m_prefetch_size != 0)
+        return m_i486 ? (uintptr_t)&I386::DynarecSlowStore<true, true> :
+            (uintptr_t)&I386::DynarecSlowStore<false, true>;
+
+    return m_i486 ? (uintptr_t)&I386::DynarecSlowStore<true, false> :
+        (uintptr_t)&I386::DynarecSlowStore<false, false>;
+}
+
+uintptr_t DynarecEmitter::GetX87SlowStore() const
+{
+    if (m_cpu->m_prefetch_size != 0)
+        return m_i486 ? (uintptr_t)&I386::DynarecX87SlowStore<true, true> :
+            (uintptr_t)&I386::DynarecX87SlowStore<false, true>;
+
+    return m_i486 ? (uintptr_t)&I386::DynarecX87SlowStore<true, false> :
+        (uintptr_t)&I386::DynarecX87SlowStore<false, false>;
+}
+
 // Helpers are reached through a register, so the code runs from any executable view
 void DynarecEmitter::CallStep(const I386::DynarecCheck* check, u32 native_clocks, u32 before,
     const I386::DynarecBusRun* settle, const I386::DynarecBusRun* revert, u32 memory, const Instruction& instruction,
     bool unknown)
 {
-    jit_movi(DR_T3, m_cpu->m_i486_timing ? (jit_word_t)(uintptr_t)&I386::DynarecStep<true> :
-        (jit_word_t)(uintptr_t)&I386::DynarecStep<false>);
+    jit_movi(DR_T3, (jit_word_t)GetStep());
     jit_prepare();
     jit_pushargr(DR_CPU);
     jit_pushargi((jit_word_t)(uintptr_t)check);
@@ -4636,11 +4683,9 @@ void DynarecEmitter::EmitX87SlowStore(Instruction& instruction, u32 first_mask, 
         EmitX87Wait(instruction, first_mask);
 
     if (direct)
-        jit_movi(DR_T2, m_i486 ? (jit_word_t)(uintptr_t)&I386::DynarecX87SlowStore<true> :
-            (jit_word_t)(uintptr_t)&I386::DynarecX87SlowStore<false>);
+        jit_movi(DR_T2, (jit_word_t)GetX87SlowStore());
     else
-        jit_movi(DR_T2, m_i486 ? (jit_word_t)(uintptr_t)&I386::DynarecSlowStore<true> :
-            (jit_word_t)(uintptr_t)&I386::DynarecSlowStore<false>);
+        jit_movi(DR_T2, (jit_word_t)GetSlowStore());
 
     jit_prepare();
     jit_pushargr(DR_CPU);
@@ -6014,7 +6059,7 @@ void DynarecEmitter::EmitJcc(Instruction& instruction, int index, int condition,
         ExitLinked(index + 1, instruction.before + instruction.clocks, k_dynarec_exit_end, 0,
             m_timed ? &instruction.bus_after : NULL, c.next_eip);
         jit_patch(jump);
-        StoreEIP(target);
+        StoreTarget(target);
         ExitTo(target, index + 1, instruction.before + instruction.taken_clocks, 1, m_timed ? &instruction.bus_taken : NULL);
         return;
     }
@@ -6028,7 +6073,7 @@ void DynarecEmitter::EmitJcc(Instruction& instruction, int index, int condition,
     ExitLinked(index + 1, instruction.before + 3, k_dynarec_exit_end, 0, m_timed ? &instruction.bus_after : NULL,
         c.next_eip);
     jit_patch(taken);
-    StoreEIP(target);
+    StoreTarget(target);
 
     const BusRun* run = m_timed ? &instruction.bus_taken : NULL;
 
@@ -6095,7 +6140,7 @@ void DynarecEmitter::EmitLoop(Instruction& instruction, int index, s32 displacem
             (m_timed ? k_dynarec_exit_prefetch : 0), run);
 
     jit_patch(taken);
-    StoreEIP(target);
+    StoreTarget(target);
     run = m_timed ? &instruction.bus_taken : NULL;
 
     if (target_known)
@@ -6116,7 +6161,7 @@ void DynarecEmitter::EmitJump(Instruction& instruction, int index, s32 displacem
 
     if (m_i486)
     {
-        StoreEIP(target);
+        StoreTarget(target);
         ExitTo(target, index + 1, instruction.before + instruction.clocks, 1, m_timed ? &instruction.bus_taken : NULL);
         return;
     }
@@ -6124,7 +6169,7 @@ void DynarecEmitter::EmitJump(Instruction& instruction, int index, s32 displacem
     u32 components = 0;
     bool known = GetTargetComponents(target, components);
 
-    StoreEIP(target);
+    StoreTarget(target);
 
     const BusRun* run = m_timed ? &instruction.bus_taken : NULL;
 
@@ -6151,7 +6196,7 @@ void DynarecEmitter::EmitCall(Instruction& instruction, int index, int width)
 
     jit_movi(DR_T4, (jit_word_t)(width == 16 ? c.next_eip & 0xFFFF : c.next_eip));
     EmitPush(instruction, width, width);
-    StoreEIP(target);
+    StoreTarget(target);
 
 #if !defined(GT_DISABLE_DISASSEMBLER)
     // The debugger call stack takes the call before the link

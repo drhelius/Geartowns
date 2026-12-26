@@ -22,6 +22,7 @@
 
 #include "../common/profiler.h"
 
+template<bool queued>
 INLINE bool I386::ExecuteOPCode()
 {
     if (m_state.repeat.active)
@@ -30,10 +31,10 @@ INLINE bool I386::ExecuteOPCode()
         return ContinueRepeat();
     }
 
-    return StartInstruction();
+    return queued ? ExecuteQueuedOPCode() : StartInstruction();
 }
 
-template<bool i486>
+template<bool i486, bool queued>
 INLINE u32 I386::RunCheckedStep()
 {
     GT_Bus_Access_Context& context = *m_bus_context;
@@ -53,7 +54,9 @@ INLINE u32 I386::RunCheckedStep()
         return (u32)result.clocks;
 
 #if !defined(GT_DISABLE_DISASSEMBLER)
-    if (!m_state.repeat.active)
+    if (!m_state.repeat.active && queued)
+        DisassemblePrefetch();
+    else if (!m_state.repeat.active)
         DisassembleNextInstruction();
 #endif
 
@@ -76,7 +79,7 @@ INLINE u32 I386::RunCheckedStep()
     if (i486)
         Capture486Step();
 
-    bool completed = debug_active ? ExecuteOPCodeDebug(before) : ExecuteOPCode();
+    bool completed = debug_active ? ExecuteOPCodeDebug<queued>(before) : ExecuteOPCode<queued>();
 
     if (!completed)
         CompleteFault(old_task);
@@ -115,7 +118,11 @@ INLINE u32 I386::RunInstruction(GT_Bus_Access_Context& context)
 
     m_io_start_cycles = 0;
     SetBusContext(context);
-    RunCheckedStep<false>();
+
+    if (unlikely(m_prefetch_size != 0))
+        RunCheckedStep<false, true>();
+    else
+        RunCheckedStep<false, false>();
 
     if (m_bus_timed)
         m_step.clocks += CarryBusTime();
@@ -140,7 +147,7 @@ INLINE bool I386::IsInterruptReady(bool nmi_pending, bool intr_pending) const
 
 // One step of the fast loop, shared by RunFor and RunDynarec. Returns false when the batch must end
 // The bus time still pending counts against the budget, so no instruction starts past it
-template<int timing>
+template<int timing, bool queued>
 INLINE bool I386::RunFastStep(I386_Run_Result& total, GT_Bus_Access_Context& context, u64& clocks, u32& steps,
     bool& completed, bool interrupt_pending, bool nmi_pending, bool intr_pending, u32 cycle_budget)
 {
@@ -149,7 +156,10 @@ INLINE bool I386::RunFastStep(I386_Run_Result& total, GT_Bus_Access_Context& con
     if ((timing & I386_TIMING_BUS) != 0 && m_io_start_cycles >= cycle_budget)
         return false;
 #if !defined(GT_DISABLE_DISASSEMBLER)
-    DisassembleNextInstruction();
+    if (queued)
+        DisassemblePrefetch();
+    else
+        DisassembleNextInstruction();
 #endif
     u16 old_task = m_state.task_register.selector;
     m_step.clocks = 0;
@@ -160,7 +170,7 @@ INLINE bool I386::RunFastStep(I386_Run_Result& total, GT_Bus_Access_Context& con
     if ((timing & I386_TIMING_486) != 0 || timing == I386_TIMING_586)
         Capture486Step();
 
-    if (unlikely(!ExecuteOPCode()))
+    if (unlikely(!ExecuteOPCode<queued>()))
         CompleteFault(old_task);
     else if (timing == I386_TIMING_586 && likely(m_step.instruction_completed || m_state.repeat.active))
         Apply586Clocks();

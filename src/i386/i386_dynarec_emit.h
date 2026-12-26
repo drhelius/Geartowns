@@ -227,6 +227,10 @@ private:
     void EmitPageLink(jit_node* exit);
     void ExitTo(u32 target, int steps, u32 clocks, int slot, const BusRun* run);
     void StoreEIP(u32 eip);
+    void StoreTarget(u32 target);
+    uintptr_t GetStep() const;
+    uintptr_t GetSlowStore() const;
+    uintptr_t GetX87SlowStore() const;
     void CallStep(const I386::DynarecCheck* check, u32 native_clocks, u32 before,
         const I386::DynarecBusRun* settle, const I386::DynarecBusRun* revert, u32 memory, const Instruction& instruction,
         bool unknown = false);

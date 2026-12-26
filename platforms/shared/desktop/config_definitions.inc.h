@@ -288,6 +288,7 @@ static inline void process(config_Operation operation)
     process_machine_fpu(operation, &config_machine.fpu);
     process_machine_speed_mode(operation, &config_machine.speed_mode);
     process_machine_midi_card(operation, &config_machine.midi_card);
+    CONFIG_BOOL("Machine", "PrefetchQueue", config_machine.prefetch, false);
 
     //**************************************
     // Video

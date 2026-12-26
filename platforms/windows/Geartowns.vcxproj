@@ -31,6 +31,7 @@
     <ClCompile Include="..\..\src\i386\i386_encoding.cpp" />
     <ClCompile Include="..\..\src\i386\i386_functors.cpp" />
     <ClCompile Include="..\..\src\i386\i386_memory.cpp" />
+    <ClCompile Include="..\..\src\i386\i386_prefetch.cpp" />
     <ClCompile Include="..\..\src\i386\i386_opcodes.cpp" />
     <ClCompile Include="..\..\src\i386\i386_opcodes_0f.cpp" />
     <ClCompile Include="..\..\src\i386\i386_opcodes_groups.cpp" />

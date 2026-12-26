@@ -508,6 +508,7 @@ void retro_deinit(void)
     machine_settings.fpu = GT_MACHINE_AUTO;
     machine_settings.speed_mode = GT_MACHINE_AUTO;
     machine_settings.midi_card = GT_MACHINE_AUTO;
+    machine_settings.prefetch = 0;
 #if !defined(GT_DISABLE_DYNAREC)
     dynarec_option = -1;
 #endif
@@ -785,6 +786,7 @@ static size_t get_state_core_size(const u8* buffer, size_t size)
         u32 version;
         size_t added;
     } layouts[] = {
+        { GT_SAVESTATE_PREFETCH_VERSION, sizeof(bool) + sizeof(u8) + 2 * sizeof(u32) + I386_PREFETCH_SIZE },
         { GT_SAVESTATE_8253_HELD_VERSION, 2 * held_size },
         { GT_SAVESTATE_MIDI_VERSION, sizeof(bool) },
         { GT_SAVESTATE_TSC_VERSION, sizeof(u64) + sizeof(u32) },
@@ -2812,6 +2814,12 @@ static void check_variables(void)
         machine_settings.midi_card = strcmp(var.value, "none") == 0 ? 0 : strcmp(var.value, "fitted") == 0 ? 1 :
             GT_MACHINE_AUTO;
     }
+
+    var.key = "geartowns_prefetch";
+    var.value = NULL;
+
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+        machine_settings.prefetch = strcmp(var.value, "enabled") == 0 ? 1 : 0;
 
     var.key = "geartowns_midi";
     var.value = NULL;

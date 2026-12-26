@@ -230,6 +230,7 @@ void I386::UpdateBusTiming()
 
     m_bus = bus;
     m_bus_timed = timed;
+    UpdateRunMode();
 
     if (!changed)
         return;
@@ -880,7 +881,7 @@ template uintptr_t I386::DynarecBusAccess<true>(I386* cpu, uintptr_t linear, uin
 // table. The handler sees the access at the time DynarecStep would give it, the bus time is DynarecBusAccess's.
 // Returns 0, 1 when the block must leave after the instruction, 2 when nothing was done and the instruction falls
 // back, with the 486 clocks the block added for it taken back. access: DynarecBusAccess's flags, 80h with bus timing
-template<bool i486>
+template<bool i486, bool queued>
 uintptr_t I386::DynarecSlowStore(I386* cpu, uintptr_t value, uintptr_t site)
 {
     const DynarecSite& store = *(const DynarecSite*)site;
@@ -934,19 +935,32 @@ uintptr_t I386::DynarecSlowStore(I386* cpu, uintptr_t value, uintptr_t site)
     if ((access & 0x80) != 0 && DynarecBusAccess<i486>(cpu, linear, access & ~(uintptr_t)0x80, check, first_mask) != 0)
         return 2;
 
+    // The queue of compiled code stays in its window. Any write may change it: catching up a device can run a transfer
+    const u32 ahead = i486 ? 32 : 16;
+    const u8* code = queued ? cpu->m_code_window + (store.eip - cpu->m_code_window_eip) : NULL;
+    u8 bytes[I386_PREFETCH_SIZE];
+
+    if (queued)
+        memcpy(bytes, code, ahead);
+
     GT_Bus_Access_Context& context = *cpu->m_bus_context;
     cpu->WritePhysical(physical, (u32)value, size, context);
     cpu->m_dynarec_clocks += cpu->m_586_wait;
     cpu->m_586_wait = 0;
 
     if (!cpu->m_dynarec_dirty && !context.end_batch && context.wait_cycles == cpu->m_dynarec_wait &&
-        cpu->m_code_window_size != 0)
+        cpu->m_code_window_size != 0 && (!queued || memcmp(bytes, code, ahead) == 0))
         return 0;
+
+    if (queued)
+        cpu->KeepPrefetch(store.eip, bytes);
 
     cpu->LeaveDynarecSite(store);
     return 1;
 }
 
-template uintptr_t I386::DynarecSlowStore<false>(I386* cpu, uintptr_t value, uintptr_t site);
-template uintptr_t I386::DynarecSlowStore<true>(I386* cpu, uintptr_t value, uintptr_t site);
+template uintptr_t I386::DynarecSlowStore<false, false>(I386* cpu, uintptr_t value, uintptr_t site);
+template uintptr_t I386::DynarecSlowStore<true, false>(I386* cpu, uintptr_t value, uintptr_t site);
+template uintptr_t I386::DynarecSlowStore<false, true>(I386* cpu, uintptr_t value, uintptr_t site);
+template uintptr_t I386::DynarecSlowStore<true, true>(I386* cpu, uintptr_t value, uintptr_t site);
 #endif

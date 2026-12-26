@@ -143,6 +143,15 @@ I386::I386()
     m_i486 = false;
     m_i586 = false;
     m_i586_timing = false;
+    m_run_mode = I386_TIMING_386;
+    m_prefetch_enabled = false;
+    m_prefetch_saved = false;
+    m_prefetch_state = I386_PREFETCH_EMPTY;
+    m_prefetch_size = 0;
+    m_prefetch_origin = 0;
+    m_prefetch_count = 0;
+    memset(m_prefetch_bytes, 0, sizeof(m_prefetch_bytes));
+    memset(m_prefetch_saved_bytes, 0, sizeof(m_prefetch_saved_bytes));
     m_game_blocks = false;
     m_game_interrupts = false;
     m_586_fraction = 0;
@@ -386,6 +395,9 @@ void I386::Reset()
     InitPointer(m_fetch_pointer);
     m_fetch_remaining = 0;
     m_bus_queue = 0;
+    m_prefetch_state = I386_PREFETCH_EMPTY;
+    m_prefetch_origin = 0;
+    m_prefetch_count = 0;
     m_bus_row = k_i386_bus_no_row;
     m_bus_components = 0;
     m_bus_fraction = 0;
@@ -463,6 +475,7 @@ void I386::Reset()
     UpdateBusTiming();
 }
 
+template<bool queued>
 NO_INLINE bool I386::ExecuteOPCodeDebug(const I386_State& before)
 {
     m_debug_step = true;
@@ -470,7 +483,7 @@ NO_INLINE bool I386::ExecuteOPCodeDebug(const I386_State& before)
 
     m_debug_data_breakpoints = 0;
 
-    bool completed = ExecuteOPCode();
+    bool completed = ExecuteOPCode<queued>();
     m_debug_step = false;
 
     if (!completed)
@@ -571,25 +584,35 @@ I386_Run_Result I386::RunFor(u32 cycle_budget, GT_Bus_Access_Context& context, b
     m_poll_budget = cycle_budget;
     m_poll_active = true;
 
-    if (m_i586_timing)
-        return RunTimed<I386_TIMING_586>(cycle_budget, context, nmi_pending, intr_pending);
-
-    if (m_i486_timing)
-        return m_bus_timed ? RunTimed<I386_TIMING_486_BUS>(cycle_budget, context, nmi_pending, intr_pending) :
-            RunTimed<I386_TIMING_486>(cycle_budget, context, nmi_pending, intr_pending);
-
-    if (m_bus_timed)
-        return RunTimed<I386_TIMING_BUS>(cycle_budget, context, nmi_pending, intr_pending);
-
-    return RunTimed<I386_TIMING_386>(cycle_budget, context, nmi_pending, intr_pending);
+    switch (m_run_mode)
+    {
+        case I386_TIMING_586:
+            return RunTimed<I386_TIMING_586, false>(cycle_budget, context, nmi_pending, intr_pending);
+        case I386_TIMING_486_BUS:
+            return RunTimed<I386_TIMING_486_BUS, false>(cycle_budget, context, nmi_pending, intr_pending);
+        case I386_TIMING_486:
+            return RunTimed<I386_TIMING_486, false>(cycle_budget, context, nmi_pending, intr_pending);
+        case I386_TIMING_BUS:
+            return RunTimed<I386_TIMING_BUS, false>(cycle_budget, context, nmi_pending, intr_pending);
+        case I386_TIMING_486_BUS | k_i386_run_queued:
+            return RunTimed<I386_TIMING_486_BUS, true>(cycle_budget, context, nmi_pending, intr_pending);
+        case I386_TIMING_486 | k_i386_run_queued:
+            return RunTimed<I386_TIMING_486, true>(cycle_budget, context, nmi_pending, intr_pending);
+        case I386_TIMING_BUS | k_i386_run_queued:
+            return RunTimed<I386_TIMING_BUS, true>(cycle_budget, context, nmi_pending, intr_pending);
+        case I386_TIMING_386 | k_i386_run_queued:
+            return RunTimed<I386_TIMING_386, true>(cycle_budget, context, nmi_pending, intr_pending);
+        default:
+            return RunTimed<I386_TIMING_386, false>(cycle_budget, context, nmi_pending, intr_pending);
+    }
 }
 
-template<int timing>
+template<int timing, bool queued>
 I386_Run_Result I386::RunTimed(u32 cycle_budget, GT_Bus_Access_Context& context, bool nmi_pending, bool intr_pending)
 {
 #if !defined(GT_DISABLE_DYNAREC)
     if (m_dynarec_enabled)
-        return RunDynarec<timing>(cycle_budget, context, nmi_pending, intr_pending);
+        return RunDynarec<timing, queued>(cycle_budget, context, nmi_pending, intr_pending);
 #endif
 
     I386_Run_Result total = {};
@@ -610,7 +633,7 @@ I386_Run_Result I386::RunTimed(u32 cycle_budget, GT_Bus_Access_Context& context,
     {
         if (likely(!m_step_slow && !m_state.repeat.active && (m_state.eflags & (I386_FLAG_TF | I386_FLAG_RF)) == 0))
         {
-            if (!RunFastStep<timing>(total, context, clocks, steps, completed, interrupt_pending, nmi_pending, intr_pending,
+            if (!RunFastStep<timing, queued>(total, context, clocks, steps, completed, interrupt_pending, nmi_pending, intr_pending,
                 cycle_budget))
                 break;
         }
@@ -620,7 +643,7 @@ I386_Run_Result I386::RunTimed(u32 cycle_budget, GT_Bus_Access_Context& context,
             total.steps = steps;
             total.instruction_completed = completed;
 
-            bool more = RunForSlowStep(total, cycle_budget, nmi_pending, intr_pending);
+            bool more = RunForSlowStep<queued>(total, cycle_budget, nmi_pending, intr_pending);
 
             clocks = total.cycles;
             steps = total.steps;
@@ -641,6 +664,7 @@ I386_Run_Result I386::RunTimed(u32 cycle_budget, GT_Bus_Access_Context& context,
 
 // Debug, trace, halt and REP continuation steps
 // returns false when the batch must end
+template<bool queued>
 NO_INLINE bool I386::RunForSlowStep(I386_Run_Result& total, u32 cycle_budget, bool nmi_pending, bool intr_pending)
 {
     GT_Bus_Access_Context& context = *m_bus_context;
@@ -673,9 +697,9 @@ NO_INLINE bool I386::RunForSlowStep(I386_Run_Result& total, u32 cycle_budget, bo
     }
 
     if (unlikely(m_i486_timing))
-        RunChecked486Step();
+        RunChecked486Step<queued>();
     else
-        RunCheckedStep<false>();
+        RunCheckedStep<false, queued>();
 
     const StepState& step = m_step;
     total.cycles += step.clocks;
@@ -689,6 +713,9 @@ NO_INLINE bool I386::RunForSlowStep(I386_Run_Result& total, u32 cycle_budget, bo
     return !(step.steps == 0 || step.end_batch || m_state.halted || m_state.shutdown ||
         IsInterruptReady(nmi_pending, intr_pending));
 }
+
+template bool I386::RunForSlowStep<false>(I386_Run_Result& total, u32 cycle_budget, bool nmi_pending, bool intr_pending);
+template bool I386::RunForSlowStep<true>(I386_Run_Result& total, u32 cycle_budget, bool nmi_pending, bool intr_pending);
 
 void I386::CopyStepException(I386_Run_Result& total) const
 {
@@ -734,6 +761,12 @@ void I386::SkipPolling(u16 port, int width)
     GT_Bus_Access_Context& context = *m_bus_context;
     PollState& poll = m_poll;
     u32 eip = m_instruction.start_eip;
+
+    if (unlikely(m_prefetch_size != 0) && (IsPrefetchStale(m_instruction.next_eip) || m_prefetch_state == I386_PREFETCH_EMPTY))
+    {
+        poll.batch = 0;
+        return;
+    }
 
     if ((s64)eip > m_code_limit)
     {
@@ -861,7 +894,8 @@ bool I386::IsPollingLoop(u32 port, u32& steps)
             bool dx = c.opcode == 0xEC || c.opcode == 0xED;
 
             if (c.two_byte || c.opcode != m_instruction.opcode || c.operand_size != m_instruction.operand_size ||
-                (dx && (registers[I386_REG_EDX] & 0xFFFF) != port))
+                (dx && (registers[I386_REG_EDX] & 0xFFFF) != port) || c.next_eip != m_instruction.next_eip ||
+                (!dx && c.immediate != m_instruction.immediate))
                 return false;
 
             steps = count;
@@ -1125,12 +1159,16 @@ bool I386::SetState(const I386_State& state)
     bool moved = state.eip != m_state.eip ||
         state.segments[I386_SEGMENT_CS].selector != m_state.segments[I386_SEGMENT_CS].selector ||
         state.segments[I386_SEGMENT_CS].base != m_state.segments[I386_SEGMENT_CS].base;
+    bool repeat = m_state.repeat.active;
 
     m_state = state;
     UpdateExecutionMode();
     SanitizeState();
     FlushTLB();
     UpdateBusTiming();
+
+    if (moved || repeat != m_state.repeat.active)
+        m_prefetch_state = I386_PREFETCH_EMPTY;
 
     if (moved)
         ClearBreakpointHit();
@@ -1255,6 +1293,8 @@ void I386::Serialize(StateSerializer& serializer, int version)
         G_SERIALIZE(serializer, m_586_fraction);
         G_SERIALIZE(serializer, m_586_fpu_free);
     }
+
+    SerializePrefetch(serializer, version);
 }
 
 void I386::SanitizeState()
@@ -1461,6 +1501,7 @@ void I386::SetCPU(const GT_Machine_CPU_Info& info)
     m_cpuid_features = i586 ? 0x000001B0 : 0;
     m_fast_imul = info.fast_imul;
     m_bus_line_mask = line_mask;
+    UpdatePrefetchQueue();
 }
 
 void I386::SetFPU(X87* fpu)
@@ -1755,6 +1796,8 @@ static INLINE I386_Call_Type get_call_type(bool software, bool external)
 bool I386::EnterInterrupt(u8 vector, u32 return_eip, GT_Bus_Access_Context& context, bool software,
     bool has_error_code, u32 error_code, bool fault, bool external, u64* clocks, I386_Run_Result* run_result)
 {
+    m_prefetch_state = I386_PREFETCH_EMPTY;
+
     u16 return_cs = m_state.segments[I386_SEGMENT_CS].selector;
     u32 return_base = m_state.segments[I386_SEGMENT_CS].base;
 #if !defined(GT_DISABLE_DISASSEMBLER)

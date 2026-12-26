@@ -687,6 +687,7 @@ struct GT_Machine_Config
     bool scsi;
     bool fpu;
     bool midi_card;
+    bool prefetch;
     int speed_mode;
 };
 
@@ -698,6 +699,7 @@ struct GT_Machine_Settings
     int fpu;
     int speed_mode;
     int midi_card;
+    int prefetch;
 };
 
 struct GT_Machine_Report

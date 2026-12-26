@@ -65,6 +65,7 @@ SOURCES_CXX :=  $(DEPS_DIR)/bochs_fpu/bochs_fpu.cpp \
                 $(SOURCE_DIR)/i386/i386_encoding.cpp \
                 $(SOURCE_DIR)/i386/i386_functors.cpp \
                 $(SOURCE_DIR)/i386/i386_memory.cpp \
+                $(SOURCE_DIR)/i386/i386_prefetch.cpp \
                 $(SOURCE_DIR)/i386/i386_opcodes.cpp \
                 $(SOURCE_DIR)/i386/i386_opcodes_0f.cpp \
                 $(SOURCE_DIR)/i386/i386_opcodes_groups.cpp \

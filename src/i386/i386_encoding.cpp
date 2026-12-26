@@ -239,6 +239,8 @@ bool I386::DecodeInstructionForDebugger(const I386_Segment& code_segment, u32 ei
         (u64)eip + count <= code_segment.limit && TryPeekLinear(code_segment.base + eip + count, bytes[count]))
         count++;
 
+    PeekNextPrefetch(code_segment, eip, bytes, count);
+
     return DecodeInstructionBytes(bytes, count, eip, (code_segment.attributes & I386_SEGMENT_DEFAULT_32) != 0, state);
 }
 
@@ -624,6 +626,15 @@ INLINE u32 I386::CountInstructionComponents(const u8* bytes, u32 count, bool& tr
 
     truncated = false;
     return components;
+}
+
+// The next instruction as the prefetch queue holds it
+u32 I386::GetPrefetchComponents() const
+{
+    u8 bytes[GT_I386_MAX_INSTRUCTION_LENGTH];
+    bool truncated = true;
+    u32 count = PeekPrefetch(bytes);
+    return CountInstructionComponents(bytes, count, truncated);
 }
 
 #if !defined(GT_DISABLE_DYNAREC)

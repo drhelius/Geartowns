@@ -284,17 +284,25 @@ bool I386::OPCodes_INVLPG()
 }
 
 // The 486's checked step, out of the 386's way
+template<bool queued>
 NO_INLINE void I386::RunChecked486Step()
 {
-    RunCheckedStep<true>();
+    RunCheckedStep<true, queued>();
 }
+
+template void I386::RunChecked486Step<false>();
+template void I386::RunChecked486Step<true>();
 
 NO_INLINE u32 I386::RunInstruction486(GT_Bus_Access_Context& context)
 {
     bool timed = m_bus_timed;
     m_io_start_cycles = 0;
     SetBusContext(context);
-    RunCheckedStep<true>();
+
+    if (unlikely(m_prefetch_size != 0))
+        RunCheckedStep<true, true>();
+    else
+        RunCheckedStep<true, false>();
 
     if (timed)
         m_step.clocks += CarryBusTime();

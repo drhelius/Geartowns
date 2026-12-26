@@ -35,6 +35,7 @@
 #define I386_POLL_CODE_SIZE 48
 #define I386_BUS_LINES 1024
 #define I386_MSR_COUNT 0x14
+#define I386_PREFETCH_SIZE 32
 
 class Memory;
 class Profiler;
@@ -105,6 +106,14 @@ enum I386_Timing
     I386_TIMING_486 = 2,
     I386_TIMING_486_BUS = 3,
     I386_TIMING_586 = 4
+};
+
+// Nothing fetched ahead, bytes that equal memory while compiled code runs, or bytes held apart from it
+enum I386_Prefetch_State
+{
+    I386_PREFETCH_EMPTY = 0,
+    I386_PREFETCH_IMPLICIT,
+    I386_PREFETCH_BUFFERED
 };
 
 enum I386_Call_Type
@@ -554,6 +563,8 @@ public:
     bool IsI586() const;
     u64 GetTimeStamp() const;
     bool PeekMSR(u32 index, u64& value) const;
+    void SetPrefetchQueue(bool enabled);
+    bool IsPrefetchQueueEnabled() const;
     void SetFPU(X87* fpu);
     void SetFPUErrorCallback(void* context, I386_FPU_Error_Fn callback);
     void SetBusTiming(const GT_Machine_Bus_Timing* timing, const GT_Machine_Bus_Waits* waits, int bus_width,
@@ -1022,12 +1033,14 @@ private:
     void Serialize(StateSerializer& serializer, int version);
     void SanitizeState();
 
-    template<bool i486>
+    template<bool i486, bool queued>
     u32 RunCheckedStep();
+    template<bool queued>
     void RunChecked486Step();
     u32 RunInstruction486(GT_Bus_Access_Context& context);
+    template<bool queued>
     bool RunForSlowStep(I386_Run_Result& total, u32 cycle_budget, bool nmi_pending, bool intr_pending);
-    template<int timing>
+    template<int timing, bool queued>
     bool RunFastStep(I386_Run_Result& total, GT_Bus_Access_Context& context, u64& clocks, u32& steps,
         bool& completed, bool interrupt_pending, bool nmi_pending, bool intr_pending, u32 cycle_budget);
     bool IsInterruptReady(bool nmi_pending, bool intr_pending) const;
@@ -1047,7 +1060,7 @@ private:
         u32 iteration_clocks, bool move, bool reverse);
     void CompleteFault(u16 old_task);
 #if !defined(GT_DISABLE_DYNAREC)
-    template<int timing>
+    template<int timing, bool queued>
     I386_Run_Result RunDynarec(u32 cycle_budget, GT_Bus_Access_Context& context, bool nmi_pending, bool intr_pending);
     void FlushDynarec();
     bool EnterDynarecShadow(const DynarecBlock& block);
@@ -1079,7 +1092,7 @@ private:
     template<int timing>
     bool FitsDynarecBlock(const DynarecBlock& block, u64 used, u32 budget) const;
     static uintptr_t DynarecFits(I386* cpu, uintptr_t block);
-    template<bool i486>
+    template<bool i486, bool queued>
     static uintptr_t DynarecStep(I386* cpu, uintptr_t check, uintptr_t native_clocks, uintptr_t before,
         uintptr_t settle, uintptr_t revert, uintptr_t memory, uintptr_t pairing, uintptr_t packed);
     bool Pairs586Entry(const DynarecBlock& block);
@@ -1100,17 +1113,17 @@ private:
     static void DynarecEscape(I386* cpu, uintptr_t host, uintptr_t form, uintptr_t eip, uintptr_t fewest);
     static void Dynarec586Wait(I386* cpu, uintptr_t before, uintptr_t weight, uintptr_t busy, uintptr_t first_mask);
     static void DynarecX87Direct(I386* cpu, uintptr_t host, uintptr_t form);
-    template<bool i486>
+    template<bool i486, bool queued>
     static uintptr_t DynarecX87SlowStore(I386* cpu, uintptr_t form, uintptr_t site);
     void GetEscapeClocks(const InstructionContext& c, u32& fewest, u32& most) const;
-    template<bool i486>
+    template<bool i486, bool queued>
     static uintptr_t DynarecSlowStore(I386* cpu, uintptr_t value, uintptr_t site);
 #if !defined(GT_DISABLE_DISASSEMBLER)
     static void DynarecCall(I386* cpu);
     static void DynarecReturn(I386* cpu);
 #endif
 #endif
-    template<int timing>
+    template<int timing, bool queued>
     I386_Run_Result RunTimed(u32 cycle_budget, GT_Bus_Access_Context& context, bool nmi_pending, bool intr_pending);
     void CopyStepException(I386_Run_Result& total) const;
     void CountInterruptShadow();
@@ -1118,8 +1131,40 @@ private:
     void TracePoll(u16 port, int width, u32 count, u32 cycles);
     bool IsPollingLoop(u32 port, u32& steps);
     void UpdateStepMode();
+    template<bool queued>
     bool ExecuteOPCode();
+    template<bool queued>
     bool ExecuteOPCodeDebug(const I386_State& before);
+
+    void UpdatePrefetchQueue();
+    void UpdateRunMode();
+    bool ExecuteQueuedOPCode();
+    bool StartQueuedInstruction();
+    bool FetchPrefetch8(InstructionContext& instruction, u8& value);
+    void OpenPrefetch(u32 next, u32 available);
+    void FillPrefetch(u32 start);
+    void SavePrefetch();
+    void SlidePrefetch(u32 next);
+    u32 GetPrefetchStart(u32 next) const;
+    const u8* GetPrefetchHost(u32 eip, u32& size) const;
+    bool DropsPrefetch(const InstructionContext& c) const;
+    bool MatchesPrefetch(u32 next) const;
+    bool IsPrefetchStale(u32 next) const;
+    u32 PeekPrefetch(u8* bytes) const;
+    bool PeekNextPrefetch(const I386_Segment& code_segment, u32 eip, u8* bytes, u32& count) const;
+    u32 GetPrefetchComponents() const;
+    void SerializePrefetch(StateSerializer& serializer, int version);
+#if !defined(GT_DISABLE_DISASSEMBLER)
+    void DisassemblePrefetch();
+#endif
+#if !defined(GT_DISABLE_DYNAREC)
+    bool CanRunPrefetchBlock(u32 next) const;
+    void EnterPrefetchBlock(u32 next);
+    void BufferPrefetch(u32 next);
+    void KeepPrefetch(u32 next, const u8* bytes);
+    bool ExecuteImplicitOPCode();
+    bool ResumePrefetchBlock(u32 next);
+#endif
 
     void SetRealModeSegment(I386_Segment_Register segment, u16 selector);
     void SetVM86Segment(I386_Segment_Register segment, u16 selector);
@@ -1156,6 +1201,7 @@ private:
     template<bool passive>
     bool FetchCode32(InstructionContext& instruction, u32& value);
     bool FetchCodeSlow8(InstructionContext& instruction, u8& value);
+    bool FetchCodeMemory8(InstructionContext& instruction, u8& value, const u8* queued);
     template<bool passive>
     bool DecodeModRM(InstructionContext& instruction);
     template<bool passive>
@@ -1926,10 +1972,23 @@ private:
     u32 m_tlb_kernel_count;
     TLBEntry m_tlb_test[I386_TLB_TEST_SIZE];
     u8 m_tlb_test_plru[I386_TLB_TEST_SETS];
+
+    u8 m_run_mode;
+    bool m_prefetch_enabled;
+    bool m_prefetch_saved;
+    u8 m_prefetch_state;
+    u32 m_prefetch_size;
+    u32 m_prefetch_origin;
+    u32 m_prefetch_count;
+    u8 m_prefetch_bytes[I386_PREFETCH_SIZE];
+    u8 m_prefetch_saved_bytes[I386_PREFETCH_SIZE];
 };
 
 static const u32 k_i386_poll_max_instructions = 16;
 static const u8 k_i386_nmi_vector = 2;
+static const int k_i386_run_queued = 8;
+static const u32 k_i386_prefetch_keep = 4;
+static const u32 k_i386_prefetch_ahead = I386_PREFETCH_SIZE + 16;
 static const u32 k_i386_disassembler_pages = 0x100000;
 static const u32 k_i386_disassembler_page_size = 0x1000;
 

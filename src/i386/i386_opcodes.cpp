@@ -2675,7 +2675,7 @@ void I386::DynarecX87Direct(I386* cpu, uintptr_t host, uintptr_t form)
     cpu->m_x87->ExecuteDirect(operation, (u8*)host);
 }
 
-template<bool i486>
+template<bool i486, bool queued>
 uintptr_t I386::DynarecX87SlowStore(I386* cpu, uintptr_t form, uintptr_t site)
 {
     X87_Operation operation = {};
@@ -2688,7 +2688,7 @@ uintptr_t I386::DynarecX87SlowStore(I386* cpu, uintptr_t form, uintptr_t site)
     X87::X87_State saved = *cpu->m_x87->GetState();
     u8 operand[4] = { 0, 0, 0, 0 };
     cpu->m_x87->ExecuteDirect(operation, operand);
-    uintptr_t result = DynarecSlowStore<i486>(cpu, read_u32_le(operand), site);
+    uintptr_t result = DynarecSlowStore<i486, queued>(cpu, read_u32_le(operand), site);
 
     if (result == 2)
         *cpu->m_x87->GetState() = saved;
@@ -2696,8 +2696,10 @@ uintptr_t I386::DynarecX87SlowStore(I386* cpu, uintptr_t form, uintptr_t site)
     return result;
 }
 
-template uintptr_t I386::DynarecX87SlowStore<false>(I386* cpu, uintptr_t form, uintptr_t site);
-template uintptr_t I386::DynarecX87SlowStore<true>(I386* cpu, uintptr_t form, uintptr_t site);
+template uintptr_t I386::DynarecX87SlowStore<false, false>(I386* cpu, uintptr_t form, uintptr_t site);
+template uintptr_t I386::DynarecX87SlowStore<true, false>(I386* cpu, uintptr_t form, uintptr_t site);
+template uintptr_t I386::DynarecX87SlowStore<false, true>(I386* cpu, uintptr_t form, uintptr_t site);
+template uintptr_t I386::DynarecX87SlowStore<true, true>(I386* cpu, uintptr_t form, uintptr_t site);
 
 // EscapeCoprocessor past its checks, with the operand at host, its offset in the first temp, and the x87's clocks past
 // the fewest the block counted. form: the opcode, ModR/M from bit 8, the operand size from bit 16, 32-bit operands at

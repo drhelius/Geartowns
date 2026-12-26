@@ -144,6 +144,7 @@ I386::I386()
     m_i586 = false;
     m_i586_timing = false;
     m_mmx = false;
+    m_i686 = false;
     m_cr4_writable = 0;
     m_run_mode = I386_TIMING_386;
     m_prefetch_enabled = false;
@@ -167,6 +168,7 @@ I386::I386()
     InitPointer(m_tsc_source);
     m_tsc_offset = 0;
     memset(m_msrs, 0, sizeof(m_msrs));
+    Reset686MSRs();
     m_write_protect = false;
     m_alignment_check = false;
     m_tlb_read_mask = 0;
@@ -358,6 +360,7 @@ void I386::Reset()
     memset(m_state.test_registers, 0, sizeof(m_state.test_registers));
     memset(m_cache_test_registers, 0, sizeof(m_cache_test_registers));
     memset(m_msrs, 0, sizeof(m_msrs));
+    Reset686MSRs();
     m_state.cr4 = 0;
     m_586_fraction = 0;
     m_586_wait = 0;
@@ -1306,6 +1309,9 @@ void I386::Serialize(StateSerializer& serializer, int version)
         }
     }
 
+    if (m_i686)
+        G_SERIALIZE_ARRAY(serializer, m_686_msrs, I686_MSR_COUNT);
+
     SerializePrefetch(serializer, version);
 }
 
@@ -1487,10 +1493,12 @@ void I386::SetCPU(const GT_Machine_CPU_Info& info)
 {
     bool i486 = info.family >= 4;
     bool i586 = info.family >= 5;
+    bool i686 = info.family >= 6;
     u32 line_mask = info.cache_kb != 0 ? (u32)info.cache_kb * 64 - 1 : I386_BUS_LINES / 2 - 1;
 
     // Compiled blocks keep the code lines' tags and the multiplier's clocks
-    if ((i486 != m_i486) || (i586 != m_i586) || (info.mmx != m_mmx) || (line_mask != m_bus_line_mask) || (info.fast_imul != m_fast_imul))
+    if ((i486 != m_i486) || (i586 != m_i586) || (i686 != m_i686) || (info.mmx != m_mmx) ||
+        (line_mask != m_bus_line_mask) || (info.fast_imul != m_fast_imul))
     {
 #if !defined(GT_DISABLE_DYNAREC)
         FlushDynarec();
@@ -1500,6 +1508,7 @@ void I386::SetCPU(const GT_Machine_CPU_Info& info)
 
     m_i486 = i486;
     m_i586 = i586;
+    m_i686 = i686;
     m_mmx = info.mmx;
     m_i486_timing = i486;
     m_i586_timing = i586;
@@ -1512,7 +1521,7 @@ void I386::SetCPU(const GT_Machine_CPU_Info& info)
     m_eflags_ac = i486 ? I386_FLAG_AC : 0;
     m_eflags_extra = m_eflags_ac | (info.cpuid ? I386_FLAG_ID : 0);
     m_cpuid = info.cpuid;
-    m_cpuid_features = i586 ? 0x000001B0 | (info.mmx ? 0x00800000 : 0) : 0;
+    m_cpuid_features = i586 ? 0x000001B0 | (info.mmx ? 0x00800000 : 0) | (i686 ? 0x00009000 : 0) : 0;
     m_fast_imul = info.fast_imul;
     m_bus_line_mask = line_mask;
     UpdatePrefetchQueue();

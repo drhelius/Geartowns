@@ -364,22 +364,22 @@ const I386::opcodeptr I386::k_opcodes_0f[256] =
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x3E invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x3F invalid
 
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x40 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x41 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x42 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x43 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x44 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x45 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x46 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x47 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x48 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x49 invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x4A invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x4B invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x4C invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x4D invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x4E invalid
-    &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x4F invalid
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
+    &I386::OPCodeThunk<&I386::OPCodes0F_CMOVcc>,
 
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x50 invalid
     &I386::OPCodeThunk<&I386::OPCodes_Invalid>, // 0x51 invalid

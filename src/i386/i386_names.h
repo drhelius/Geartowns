@@ -220,6 +220,27 @@ static const I386_Extended_Opcode_Name k_i586_extended_opcode_names[] =
     { 0xC7, "cmpxchg8b {M64}" }
 };
 
+static const I386_Extended_Opcode_Name k_i686_extended_opcode_names[] =
+{
+    { 0x0B, "ud2" },
+    { 0x40, "cmovo {Gv},{Ev}" },
+    { 0x41, "cmovno {Gv},{Ev}" },
+    { 0x42, "cmovb {Gv},{Ev}" },
+    { 0x43, "cmovae {Gv},{Ev}" },
+    { 0x44, "cmove {Gv},{Ev}" },
+    { 0x45, "cmovne {Gv},{Ev}" },
+    { 0x46, "cmovbe {Gv},{Ev}" },
+    { 0x47, "cmova {Gv},{Ev}" },
+    { 0x48, "cmovs {Gv},{Ev}" },
+    { 0x49, "cmovns {Gv},{Ev}" },
+    { 0x4A, "cmovp {Gv},{Ev}" },
+    { 0x4B, "cmovnp {Gv},{Ev}" },
+    { 0x4C, "cmovl {Gv},{Ev}" },
+    { 0x4D, "cmovge {Gv},{Ev}" },
+    { 0x4E, "cmovle {Gv},{Ev}" },
+    { 0x4F, "cmovg {Gv},{Ev}" }
+};
+
 static const I386_Extended_Opcode_Name k_mmx_opcode_names[] =
 {
     { 0x33, "rdpmc" },

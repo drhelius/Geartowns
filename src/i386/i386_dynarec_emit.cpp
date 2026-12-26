@@ -996,6 +996,8 @@ void DynarecEmitter::Classify(Instruction& instruction)
             instruction.kind = DYNAREC_HELPER;
         else if (m_cpu->m_i586 && (opcode2 == 0x31 || opcode2 == 0xC7))
             instruction.kind = DYNAREC_HELPER;
+        else if (m_cpu->m_i686 && (opcode2 & 0xF0) == 0x40)
+            instruction.kind = DYNAREC_HELPER;
         else if (m_cpu->m_mmx && I386::IsMMX(opcode2) && I386::GetMMXOperation(c) != 0)
         {
             if (k_dynarec_x87_moves)

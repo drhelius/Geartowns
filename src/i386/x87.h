@@ -99,12 +99,14 @@ public:
     void SetMMXRegister(int index, u64 value);
     bool Execute(const X87_Operation& operation, u8* operand);
     bool ExecuteDirect(const X87_Operation& operation, u8* operand);
+    void ExecuteFlags(const X87_Operation& operation, u32& eflags);
     u32 GetClocks(const X87_Operation& operation, const u8* operand) const;
     void SaveState(std::ostream& stream);
     void LoadState(std::istream& stream);
 
     static bool IsWaiting(u8 opcode, u8 modrm);
     static bool IsDefined(u8 opcode, u8 modrm);
+    static bool IsFlagForm(u8 opcode, u8 modrm);
     static u32 GetMemoryOperandSize(u8 opcode, u8 modrm, bool operand32, bool& write);
     void Get486ClockRange(u8 opcode, u8 modrm, bool protected_mode, u32& fewest, u32& most) const;
 

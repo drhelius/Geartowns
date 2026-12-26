@@ -377,7 +377,8 @@ bool I386::OPCodes0F_RDPMC()
     if (((m_state.cr4 & k_i386_cr4_pce) == 0 && m_state.current_privilege_level != 0) || index > 1)
         return RaiseException(13, I386_EXCEPTION_FAULT, true, 0);
 
-    u64 value = m_msrs[k_i586_msr_counter + index];
+    u64 value = 0;
+    ReadMSR((m_i686 ? k_i686_msr_counter : k_i586_msr_counter) + index, value);
     m_state.registers[I386_REG_EAX].value = (u32)value;
     m_state.registers[I386_REG_EDX].value = (u32)(value >> 32) & 0xFF;
     CommitEIP(m_instruction);

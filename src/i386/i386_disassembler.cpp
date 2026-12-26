@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "i386_names.h"
+#include "x87.h"
 
 static const char* k_i386_register8_names[8] =
 {
@@ -78,6 +79,7 @@ struct I386_Disassembly_Context
     bool i486;
     bool i586;
     bool mmx;
+    bool i686;
     bool cpuid;
 };
 
@@ -320,11 +322,14 @@ static const char* find_extended_format(const I386_Extended_Opcode_Name (&names)
     return NULL;
 }
 
-static const char* extended_format(u8 opcode, bool i486, bool i586, bool mmx)
+static const char* extended_format(u8 opcode, bool i486, bool i586, bool mmx, bool i686)
 {
     const char* format = NULL;
 
-    if (mmx)
+    if (i686)
+        format = find_extended_format(k_i686_extended_opcode_names, opcode);
+
+    if (mmx && !IsValidPointer(format))
         format = find_extended_format(k_mmx_opcode_names, opcode);
 
     if (i586 && !IsValidPointer(format))
@@ -337,6 +342,23 @@ static const char* extended_format(u8 opcode, bool i486, bool i586, bool mmx)
         format = find_extended_format(k_i386_extended_opcode_names, opcode);
 
     return IsValidPointer(format) ? format : "@invalid";
+}
+
+static bool select_x87_flag_format(const I386_Decode_State& state, char* selected, size_t selected_size)
+{
+    static const char* k_moves[8] =
+    {
+        "fcmovb", "fcmove", "fcmovbe", "fcmovu", "fcmovnb", "fcmovne", "fcmovnbe", "fcmovnu"
+    };
+
+    if (state.opcode < 0xD8 || state.opcode > 0xDF || !X87::IsFlagForm(state.opcode, state.modrm))
+        return false;
+
+    const char* name = state.reg < 4 ? k_moves[(state.opcode == 0xDB ? 4 : 0) + state.reg] :
+        state.reg == 5 ? "fucomi" : "fcomi";
+
+    snprintf(selected, selected_size, "%s%s st,st(%u)", name, state.opcode == 0xDF ? "p" : "", state.rm);
+    return true;
 }
 
 static void select_x87_format(const I386_Decode_State& state, char* selected, size_t selected_size)
@@ -845,11 +867,14 @@ static bool operand_size_hidden(const I386_Decode_State& state)
 static void format_instruction(I386_Disassembly_Context& context, char* output, size_t output_size)
 {
     const I386_Decode_State& state = *context.state;
-    const char* format = state.two_byte ? extended_format(state.opcode2, context.i486, context.i586, context.mmx) :
+    const char* format = state.two_byte ? extended_format(state.opcode2, context.i486, context.i586, context.mmx, context.i686) :
         k_i386_opcode_names[state.opcode];
     char selected[96];
 
-    format = select_group_format(state, format, selected, sizeof(selected), context.i486);
+    if (context.i686 && select_x87_flag_format(state, selected, sizeof(selected)))
+        format = selected;
+    else
+        format = select_group_format(state, format, selected, sizeof(selected), context.i486);
 
     if (!valid_encoding(state, context.i486, context.i586, context.cpuid))
         format = "@invalid";
@@ -1153,6 +1178,7 @@ void I386::FormatDisassemblerText(const I386_Decode_State& state, I386_Disassemb
     context.i486 = m_i486;
     context.i586 = m_i586;
     context.mmx = m_mmx;
+    context.i686 = m_i686;
     context.cpuid = m_cpuid;
 
     format_instruction(context, record.name, sizeof(record.name));

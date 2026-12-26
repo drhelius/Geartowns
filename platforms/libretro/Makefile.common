@@ -58,6 +58,7 @@ SOURCES_CXX :=  $(DEPS_DIR)/bochs_fpu/bochs_fpu.cpp \
                 $(SOURCE_DIR)/i386/i386.cpp \
                 $(SOURCE_DIR)/i386/i386_486.cpp \
                 $(SOURCE_DIR)/i386/i386_586.cpp \
+                $(SOURCE_DIR)/i386/i386_686.cpp \
                 $(SOURCE_DIR)/i386/i386_mmx.cpp \
                 $(SOURCE_DIR)/i386/i386_bus.cpp \
                 $(SOURCE_DIR)/i386/i386_disassembler.cpp \

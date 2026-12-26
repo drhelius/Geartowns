@@ -2470,7 +2470,8 @@ bool I386::OPCodes_Escape()
     if ((m_state.cr0 & 0x0C) != 0)
         return RaiseException(7, I386_EXCEPTION_FAULT);
 
-    if (m_i486 && !X87::IsDefined(m_instruction.opcode, m_instruction.modrm))
+    if (m_i486 && !X87::IsDefined(m_instruction.opcode, m_instruction.modrm) &&
+        !(m_i686 && X87::IsFlagForm(m_instruction.opcode, m_instruction.modrm)))
         return RaiseException(6, I386_EXCEPTION_FAULT);
 
     if (IsValidPointer(m_x87))
@@ -2640,7 +2641,12 @@ bool I386::EscapeCoprocessor()
     m_step.clocks = m_x87->GetClocks(operation, operand) + (m_i486 ? 0 : m_address_clocks);
 
     bool error = m_x87->IsErrorPending();
-    bool store = m_x87->Execute(operation, operand);
+    bool store = false;
+
+    if (m_i686 && X87::IsFlagForm(opcode, modrm))
+        m_x87->ExecuteFlags(operation, m_state.eflags);
+    else
+        store = m_x87->Execute(operation, operand);
 
     if (!error && m_x87->IsErrorPending() && IsValidPointer(m_fpu_error_callback))
     {

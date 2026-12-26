@@ -141,29 +141,41 @@ bool I386::OPCodes0F_MSR()
 
 bool I386::ReadMSR(u32 index, u64& value) const
 {
-    if (index >= I386_MSR_COUNT || ((k_i586_msrs >> index) & 1) == 0)
-        return false;
-
-    value = index == k_i586_msr_tsc ? ReadTimeStamp() : m_msrs[index];
-    return true;
+    return GetMSR(index, ReadTimeStamp(), value);
 }
 
 bool I386::PeekMSR(u32 index, u64& value) const
 {
-    if (index >= I386_MSR_COUNT || ((k_i586_msrs >> index) & 1) == 0)
+    return GetMSR(index, GetTimeStamp(), value);
+}
+
+bool I386::GetMSR(u32 index, u64 stamp, u64& value) const
+{
+    if (index == k_i586_msr_tsc)
+    {
+        value = stamp;
+        return true;
+    }
+
+    int slot = m_i686 ? Get686MSR(index) : index < I386_MSR_COUNT && ((k_i586_msrs >> index) & 1) != 0 ? (int)index : -1;
+
+    if (slot < 0)
         return false;
 
-    value = index == k_i586_msr_tsc ? GetTimeStamp() : m_msrs[index];
+    value = m_i686 ? m_686_msrs[slot] : m_msrs[slot];
     return true;
 }
 
 bool I386::WriteMSR(u32 index, u64 value)
 {
+    if (m_i686 && index != k_i586_msr_tsc)
+        return Write686MSR(index, value);
+
     if (index >= I386_MSR_COUNT || ((k_i586_msrs >> index) & 1) == 0)
         return false;
 
     if (index == k_i586_msr_tsc)
-        m_tsc_offset += value - ReadTimeStamp();
+        m_tsc_offset += (m_i686 ? (u32)value : value) - ReadTimeStamp();
     else
         m_msrs[index] = value;
 

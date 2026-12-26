@@ -421,6 +421,43 @@ bool X87::ExecuteDirect(const X87_Operation& operation, u8* operand)
     return false;
 }
 
+bool X87::IsFlagForm(u8 opcode, u8 modrm)
+{
+    int reg = (modrm >> 3) & 7;
+    bool compare = reg == 5 || reg == 6;
+
+    return modrm >= 0xC0 && ((opcode == 0xDA && reg < 4) || (opcode == 0xDB && (reg < 4 || compare)) ||
+        (opcode == 0xDF && compare));
+}
+
+void X87::ExecuteFlags(const X87_Operation& operation, u32& eflags)
+{
+    static const u8 k_masks[4] = { 0x01, 0x40, 0x41, 0x04 };
+    int reg = (operation.modrm >> 3) & 7;
+    int source = operation.modrm & 7;
+
+    UpdatePointers(operation);
+    SettleStatus();
+
+    if (reg < 4)
+    {
+        ClearC1();
+
+        if (IsEmpty(0) || IsEmpty(source))
+            StackUnderflow(0, false);
+        else if (((eflags & k_masks[reg]) != 0) == (operation.opcode == 0xDA))
+            Write(Read(source), 0);
+
+        return;
+    }
+
+    u16 codes = m_state.status & k_x87_status_unordered;
+    Compare(source, operation.opcode == 0xDF ? 1 : 0, reg == 5);
+
+    eflags = (eflags & ~0x08D5U) | ((m_state.status & k_x87_status_unordered) >> 8);
+    m_state.status = (m_state.status & ~k_x87_status_unordered) | codes;
+}
+
 u32 X87::GetClocks(const X87_Operation& operation, const u8* operand) const
 {
     u8 opcode = operation.opcode;

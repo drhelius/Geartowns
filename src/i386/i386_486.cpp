@@ -149,7 +149,7 @@ bool I386::OPCodes0F_CPUID()
 
     if (function == 0)
     {
-        eax = 1;
+        eax = m_i686 ? 2 : 1;
         ebx = 0x756E6547;
         edx = 0x49656E69;
         ecx = 0x6C65746E;
@@ -158,6 +158,11 @@ bool I386::OPCodes0F_CPUID()
     {
         eax = m_reset_edx;
         edx = m_cpuid_features | (IsValidPointer(m_x87) ? 1 : 0);
+    }
+    else if (function == 2 && m_i686)
+    {
+        eax = 0x03020101;
+        edx = 0x0C040843;
     }
 
     m_state.registers[I386_REG_EAX].value = eax;

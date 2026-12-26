@@ -35,6 +35,7 @@
 #define I386_POLL_CODE_SIZE 48
 #define I386_BUS_LINES 1024
 #define I386_MSR_COUNT 0x14
+#define I686_MSR_COUNT 53
 #define I386_PREFETCH_SIZE 32
 
 class Memory;
@@ -1621,9 +1622,14 @@ private:
     bool OPCodes0F_CMPXCHG8B();
     bool OPCodes0F_MMX();
     bool OPCodes0F_RDPMC();
+    bool OPCodes0F_CMOVcc();
     u64 ReadTimeStamp() const;
     bool ReadMSR(u32 index, u64& value) const;
+    bool GetMSR(u32 index, u64 stamp, u64& value) const;
     bool WriteMSR(u32 index, u64 value);
+    void Reset686MSRs();
+    static int Get686MSR(u32 index);
+    bool Write686MSR(u32 index, u64 value);
 
     bool StoreSystemSelector(InstructionContext& instruction, GT_Bus_Access_Context& context, u16 selector);
     bool LoadSystemSelector(InstructionContext& instruction, GT_Bus_Access_Context& context, bool load_task_register);
@@ -1999,6 +2005,8 @@ private:
     u8 m_prefetch_saved_bytes[I386_PREFETCH_SIZE];
     u32 m_cr4_writable;
     bool m_mmx;
+    bool m_i686;
+    u64 m_686_msrs[I686_MSR_COUNT];
 };
 
 static const u32 k_i386_poll_max_instructions = 16;
@@ -2021,6 +2029,7 @@ static const u32 k_i386_cr4_tsd = 0x00000004;
 static const u32 k_i386_cr4_pce = 0x00000100;
 static const u32 k_i386_cr4_writable = 0x0000005F;
 static const u32 k_i586_msr_counter = 0x12;
+static const u32 k_i686_msr_counter = 0xC1;
 static const u32 k_i586_fpu_busy = 70;
 static const u32 k_i586_open = 0x01;
 static const u32 k_i586_push = 0x02;

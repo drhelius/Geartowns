@@ -199,6 +199,7 @@ bool DynarecEmitter::Compile(I386::DynarecBlock& block, u32 available, u32 instr
         return false;
 
     ComputeLiveness();
+    ComputeX87Ready();
     ComputeBus();
 
     const Instruction& first = m_instructions[0];
@@ -780,6 +781,31 @@ void DynarecEmitter::ComputeLiveness()
     }
 
     AssignFlagSlots();
+}
+
+// The first x87 instruction of a run checks that the FPU can run and has every exception masked, and its fallback leaves
+// the block. Nothing up to the next helper or control instruction changes that
+void DynarecEmitter::ComputeX87Ready()
+{
+    Instruction* checked = NULL;
+
+    for (int i = 0; i < m_count; i++)
+    {
+        Instruction& instruction = m_instructions[i];
+        const I386::InstructionContext& c = instruction.context;
+        bool native = instruction.kind == DYNAREC_NATIVE;
+        bool escape = native && !c.two_byte && c.opcode >= 0xD8 && c.opcode <= 0xDF;
+        instruction.leave_on_fallback = false;
+        instruction.x87_ready = escape && IsValidPointer(checked);
+
+        if (instruction.x87_ready)
+            checked->leave_on_fallback = true;
+        else if (escape)
+            checked = &instruction;
+
+        if (!native || (escape && IsX87Control(c)))
+            checked = NULL;
+    }
 }
 
 // Natives whose flags DynarecFlags can rebuild: the ALU forms, TEST, NEG, INC, DEC, and the shifts and rotates by a
@@ -2681,7 +2707,7 @@ void DynarecEmitter::EmitFallback(Instruction& instruction, int index, int last)
         Store586Pair(instruction.pair_before);
 
     m_exit_weight = instruction.weight_after;
-    bool resume = !instruction.ends_block && instruction.deferred == 0;
+    bool resume = !instruction.ends_block && !instruction.leave_on_fallback && instruction.deferred == 0;
     const I386::DynarecBusRun* settle = GetSettleRun(instruction);
     const I386::DynarecBusRun* revert = resume ? GetAfterRun(instruction) : NULL;
     CallStep(instruction.next_check, instruction.clocks, instruction.before, settle, revert,
@@ -4529,11 +4555,18 @@ void DynarecEmitter::EmitEscape(Instruction& instruction)
     bool write = false;
     u32 first_mask = m_first_mask;
 
-    LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_state.cr0));
-    jit_andi(DR_T0, DR_T0, 0x0C);
-    jit_patch_at(jit_bnei(DR_T0, 0), instruction.fallback);
-
-    EmitX87Ready(instruction.fallback);
+    if (!instruction.x87_ready)
+    {
+        LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_state.cr0));
+        jit_andi(DR_T0, DR_T0, 0x0C);
+        jit_patch_at(jit_bnei(DR_T0, 0), instruction.fallback);
+        EmitX87Ready(instruction.fallback);
+    }
+    else if (IsX87Move(c))
+    {
+        jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
+        jit_ldxi_us(DR_T1, DR_T0, X87::GetStateOffset() + (intptr_t)offsetof(X87::X87_State, status));
+    }
 
     if (IsX87Move(c))
     {
@@ -5295,8 +5328,14 @@ void DynarecEmitter::EmitX87HostArithmetic(Instruction& instruction, u8 segment,
 
     jit_patch(normal);
     jit_stxi_d(0, DR_T4, DR_F0);
-    jit_stxi(operands, DR_T0, DR_X0);
-    jit_stxi(operands + 8, DR_T0, DR_X1);
+
+    // Truncated results never round up, so nothing is left to settle
+    if (m_x87_rounding != k_dynarec_x87_single_truncated)
+    {
+        jit_stxi(operands, DR_T0, DR_X0);
+        jit_stxi(operands + 8, DR_T0, DR_X1);
+    }
+
     jit_movi(DR_T1, m_x87_rounding | (operation + 1));
     jit_stxi_i(state + (intptr_t)offsetof(X87::X87_State, rounding), DR_T0, DR_T1);
 
@@ -5443,6 +5482,15 @@ void DynarecEmitter::EmitLoadControlWord(Instruction& instruction)
     jit_ldxi_us(DR_T2, DR_T4, status);
     jit_andi(DR_T2, DR_T2, (jit_word_t)(u16)~0x8080);
     jit_stxi_s(status, DR_T4, DR_T2);
+}
+
+// FLDENV, FLDCW, FNSTENV, FRSTOR and FNSAVE, FNCLEX and FNINIT: the control or status word written whole
+bool DynarecEmitter::IsX87Control(const I386::InstructionContext& c) const
+{
+    if (c.memory_operand)
+        return (c.opcode == 0xD9 || c.opcode == 0xDD) && c.reg >= 4 && c.reg <= 6;
+
+    return c.opcode == 0xDB && c.reg == 4;
 }
 
 // Every x87 exception masked and none pending, so no native raises one, calls the error callback or skips a store. T0

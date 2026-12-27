@@ -108,6 +108,8 @@ private:
         bool memory;
         bool ends_block;
         bool shadow;
+        bool leave_on_fallback;
+        bool x87_ready;
         u8 live_operands;
         u8 immediate_size;
         u8 displacement_size;
@@ -175,6 +177,7 @@ private:
     bool GetTargetComponents(u32 target, u32& components);
     s32 SignExtend(u32 value, int width) const;
     void ComputeLiveness();
+    void ComputeX87Ready();
     bool IsDeferrable(const Instruction& instruction) const;
     void AssignFlagSlots();
     void EmitMaterialize(int point);
@@ -293,6 +296,7 @@ private:
     u32 GetX87Form(const I386::InstructionContext& c) const;
     void EmitX87Wait(Instruction& instruction, u32 first_mask);
     bool IsX87Direct(const I386::InstructionContext& c) const;
+    bool IsX87Control(const I386::InstructionContext& c) const;
     void EmitX87Direct(Instruction& instruction, u32 first_mask);
     void EmitX87HostOperand(int target, int r, u32 size, bool integer, jit_node* slow);
     void LoadX87Exponent(int r, int address);

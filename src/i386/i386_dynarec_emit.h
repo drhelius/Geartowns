@@ -277,7 +277,9 @@ private:
     void EmitIncDecRegister(Instruction& instruction, int index, int width, bool decrement);
     void EmitIncDecRM(Instruction& instruction, int width, bool decrement);
     void EmitGroup3(Instruction& instruction, int width);
+    void EmitEnter(Instruction& instruction, int width);
     void EmitLeave(Instruction& instruction, int width);
+    bool IsDoubleShiftCount(const Instruction& instruction) const;
     bool IsShiftCounted(const Instruction& instruction) const;
     bool IsInlineShiftCount(const Instruction& instruction) const;
     void EmitInlineShiftCount(Instruction& instruction);
@@ -329,6 +331,8 @@ private:
     void EmitShift(Instruction& instruction, int width, u32 count);
     void EmitShiftFlags(int operation, int width, u16 needed);
     void EmitDoubleShift(Instruction& instruction, int width, u32 count);
+    void EmitDoubleShiftCount(Instruction& instruction);
+    void EmitDoubleShiftFlags(bool right, int width, u16 needed);
     void EmitPush(Instruction& instruction, int width, int store_width);
     void EmitPop(Instruction& instruction, int index, int width);
     void EmitPushSegment(Instruction& instruction, int segment);

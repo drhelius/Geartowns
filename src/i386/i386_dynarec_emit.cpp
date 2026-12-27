@@ -717,7 +717,7 @@ bool DynarecEmitter::CanLiveImmediate(const Instruction& instruction) const
     u8 opcode = c.opcode;
 
     if (c.two_byte)
-        return false;
+        return IsDoubleShiftCount(instruction);
 
     if (opcode < 0x40)
         return (opcode & 7) == 4 || (opcode & 7) == 5;
@@ -1048,9 +1048,14 @@ void DynarecEmitter::Classify(Instruction& instruction)
         else if ((opcode2 == 0xA4 || opcode2 == 0xAC) && (c.immediate & 0x1F) != 0 &&
             (width == 32 || (c.immediate & 0x1F) <= 16) && !IsLiveImmediate(instruction))
         {
-            // SHLD and SHRD by a constant count. A 16-bit count above 16 rotates and stays in the interpreter, and so
-            // does a live count, which the interpreter reads
+            // SHLD and SHRD by a constant count. A 16-bit count above 16 rotates and stays in the interpreter
             SetNative(instruction, memory ? 7 : 3, memory);
+            instruction.defs = k_flags_all;
+        }
+        else if (IsDoubleShiftCount(instruction) && ((opcode2 & 1) != 0 || IsLiveImmediate(instruction)))
+        {
+            // By CL or a live count, zero falls back
+            SetNative(instruction, memory ? 7 : 3, true);
             instruction.defs = k_flags_all;
         }
         else if (opcode2 == 0xAF && m_i486 && !(m_timed && m_cpu->m_bus_code_cost != 0))
@@ -1144,10 +1149,8 @@ void DynarecEmitter::Classify(Instruction& instruction)
             // DAA, DAS, AAA, AAS
         case 0x62:
             // BOUND
-        case 0x9B: case 0x9C: case 0x9E: case 0x9F:
-            // WAIT, PUSHF, SAHF, LAHF
-        case 0xC8:
-            // ENTER
+        case 0x9B: case 0x9E: case 0x9F:
+            // WAIT, SAHF, LAHF
         case 0xD4: case 0xD5: case 0xD6: case 0xD7:
             // AAM, AAD, SALC, XLAT
             instruction.kind = DYNAREC_HELPER;
@@ -1169,6 +1172,16 @@ void DynarecEmitter::Classify(Instruction& instruction)
             instruction.defs = k_flags_all;
             break;
         }
+        case 0xC8:
+            // ENTER without nesting. Protected mode's segments and pages stay in the interpreter, and so does the bus time
+            // of a 16-bit push on a 32-bit stack, which it takes from the EBP after it
+            if ((c.immediate2 & 0x1F) == 0 && m_cpu->m_state.execution_mode != I386_MODE_PROTECTED &&
+                !(m_timed && width == 16 && (m_key & k_dynarec_key_stack32) != 0))
+                SetNative(instruction, 10, true);
+            else
+                instruction.kind = DYNAREC_HELPER;
+
+            break;
         case 0xC9:
             // LEAVE
             SetNative(instruction, 4, true);
@@ -1255,6 +1268,17 @@ void DynarecEmitter::Classify(Instruction& instruction)
             // INC/DEC r16/32
             SetNative(instruction, 2, false);
             instruction.defs = k_flags_inc_dec;
+            break;
+        case 0x9C:
+            // PUSHF, which can fault in virtual 8086 mode
+            if (m_cpu->m_state.execution_mode == I386_MODE_VM86)
+                instruction.kind = DYNAREC_HELPER;
+            else
+            {
+                SetNative(instruction, 4, true);
+                instruction.uses = k_flags_all;
+            }
+
             break;
         case 0x50: case 0x51: case 0x52: case 0x53: case 0x54: case 0x55: case 0x56: case 0x57:
             // PUSH r16/32
@@ -2012,6 +2036,7 @@ int DynarecEmitter::GetBusAccesses(const I386::InstructionContext& c, u32* sizes
             AddBusAccess(sizes, writes, count, size, false);
             break;
         case I386_BUS_PUSH:
+        case I386_BUS_ENTER:
         case I386_BUS_CALL:
         case I386_BUS_MOFFS_WRITE:
             AddBusAccess(sizes, writes, count, size, true);
@@ -3827,7 +3852,14 @@ void DynarecEmitter::EmitNative(Instruction& instruction, int index)
         else if (opcode2 == 0xA1 || opcode2 == 0xA9)
             EmitPopSegment(instruction, opcode2 == 0xA1 ? I386_SEGMENT_FS : I386_SEGMENT_GS);
         else if (opcode2 == 0xA4 || opcode2 == 0xAC)
-            EmitDoubleShift(instruction, width, c.immediate & 0x1F);
+        {
+            if ((instruction.live_operands & k_live_immediate) != 0)
+                EmitDoubleShiftCount(instruction);
+            else
+                EmitDoubleShift(instruction, width, c.immediate & 0x1F);
+        }
+        else if (opcode2 == 0xA5 || opcode2 == 0xAD)
+            EmitDoubleShiftCount(instruction);
         else if (opcode2 == 0xB4 || opcode2 == 0xB5)
             EmitLoadFarPointer(instruction, opcode2 == 0xB4 ? I386_SEGMENT_FS : I386_SEGMENT_GS);
         else if (opcode2 == 0xAF)
@@ -3867,6 +3899,14 @@ void DynarecEmitter::EmitNative(Instruction& instruction, int index)
             break;
         case 0x50: case 0x51: case 0x52: case 0x53: case 0x54: case 0x55: case 0x56: case 0x57:
             LoadRegister(DR_T4, opcode & 7, width);
+            EmitPush(instruction, width, width);
+            break;
+        case 0x9C:
+            LoadU32(DR_T4, DR_CPU, Offset(&m_cpu->m_state.eflags));
+
+            if (width == 32)
+                jit_andi(DR_T4, DR_T4, 0xFFFF | m_cpu->m_eflags_extra);
+
             EmitPush(instruction, width, width);
             break;
         case 0x68:
@@ -4003,6 +4043,9 @@ void DynarecEmitter::EmitNative(Instruction& instruction, int index)
             break;
         case 0xC6: case 0xC7:
             EmitMoveImmediate(instruction, opcode == 0xC6 ? 8 : width);
+            break;
+        case 0xC8:
+            EmitEnter(instruction, width);
             break;
         case 0xC9:
             EmitLeave(instruction, width);
@@ -4373,6 +4416,49 @@ void DynarecEmitter::StoreOrSlow(Instruction& instruction, int width)
     jit_patch_at(jit_beqi(DR_T0, 0), cold.entry);
     StoreHost(DR_T0, DR_T1, width, DR_T2);
     cold.resume = jit_label();
+}
+
+// The new stack top is checked too: one past the segment's start, or in another page than the push in virtual 8086
+// mode, goes to the interpreter
+void DynarecEmitter::EmitEnter(Instruction& instruction, int width)
+{
+    bool stack32 = (m_key & k_dynarec_key_stack32) != 0;
+    intptr_t esp = RegisterOffset(I386_REG_ESP, 32);
+    u32 frame = instruction.context.immediate & 0xFFFF;
+
+    LoadU32(DR_T0, DR_CPU, esp);
+    jit_subi(DR_T0, DR_T0, width / 8);
+    Mask(DR_T0, stack32 ? 32 : 16);
+
+    if (frame != 0)
+    {
+        jit_patch_at(jit_blti_u(DR_T0, frame), instruction.fallback);
+
+        if ((m_key & k_dynarec_key_paging) != 0)
+        {
+            LoadU32(DR_T1, DR_CPU, Offset(&m_cpu->m_state.segments[I386_SEGMENT_SS].base));
+            jit_addr(DR_T1, DR_T1, DR_T0);
+            jit_andi(DR_T1, DR_T1, 0xFFF);
+            jit_patch_at(jit_blti_u(DR_T1, frame), instruction.fallback);
+        }
+    }
+
+    LoadRegister(DR_T4, I386_REG_EBP, width);
+    EmitHostAddress(DR_T0, DR_T1, DR_T2, DR_T3, I386_SEGMENT_SS, (u32)width / 8, DYNAREC_WRITE, instruction.fallback);
+    StoreHost(DR_T0, DR_T4, width, DR_T1);
+    LoadU32(DR_T0, DR_CPU, esp);
+    jit_subi(DR_T1, DR_T0, width / 8);
+
+    if (!stack32 && width == 32)
+    {
+        jit_andi(DR_T1, DR_T1, 0xFFFF);
+        jit_andi(DR_T0, DR_T0, ~(jit_word_t)0xFFFF);
+        jit_orr(DR_T1, DR_T1, DR_T0);
+    }
+
+    StoreRegister(I386_REG_EBP, width, DR_T1);
+    jit_subi(DR_T1, DR_T1, frame);
+    StoreRegister(I386_REG_ESP, stack32 ? 32 : 16, DR_T1);
 }
 
 // LEAVE: the frame's saved EBP read at EBP, ESP past it
@@ -5892,12 +5978,12 @@ void DynarecEmitter::EmitMMX(Instruction& instruction)
     jit_stxi_s(target + exponent, DR_T0, DR_T1);
 }
 
-// CL for D2 and D3, the live immediate for C0 and C1, masked to 5 bits
+// CL for D2, D3 and the odd double shifts, the live immediate for C0, C1 and the even ones, masked to 5 bits
 void DynarecEmitter::LoadShiftCount(int r, const Instruction& instruction)
 {
     const I386::InstructionContext& c = instruction.context;
 
-    if (c.opcode == 0xD2 || c.opcode == 0xD3)
+    if (c.two_byte ? (c.opcode2 & 1) != 0 : c.opcode == 0xD2 || c.opcode == 0xD3)
         LoadRegister(r, I386_REG_ECX, 8);
     else
         EmitImmediate(r, instruction, c.immediate & 0xFF, 8, false);
@@ -6305,6 +6391,76 @@ void DynarecEmitter::EmitDoubleShift(Instruction& instruction, int width, u32 co
     else
         StoreRegister(c.rm, width, DR_T3);
 
+    EmitDoubleShiftFlags(right, width, needed);
+}
+
+// Doubleword double shifts by CL or a live count, in 64-bit host registers
+bool DynarecEmitter::IsDoubleShiftCount(const Instruction& instruction) const
+{
+#if __WORDSIZE == 64
+    const I386::InstructionContext& c = instruction.context;
+    return c.two_byte && (c.opcode2 & 0xF6) == 0xA4 && c.operand_size == 4;
+#else
+    UNUSED(instruction);
+    return false;
+#endif
+}
+
+void DynarecEmitter::EmitDoubleShiftCount(Instruction& instruction)
+{
+#if __WORDSIZE == 64
+    const I386::InstructionContext& c = instruction.context;
+    bool right = c.opcode2 >= 0xAC;
+
+    LoadShiftCount(DR_T4, instruction);
+    jit_patch_at(jit_beqi(DR_T4, 0), instruction.fallback);
+
+    if (c.memory_operand)
+    {
+        EmitOperandAddress(instruction, 32, DYNAREC_READ_WRITE);
+        LoadHost(DR_T1, DR_T0, 32);
+    }
+    else
+        LoadRegister(DR_T1, c.rm, 32);
+
+    LoadRegister(DR_T2, c.reg, 32);
+
+    // T1 both operands, T3 result, T4 carry
+    if (right)
+    {
+        jit_lshi(DR_T2, DR_T2, 32);
+        jit_orr(DR_T1, DR_T1, DR_T2);
+        jit_rshr_u(DR_T3, DR_T1, DR_T4);
+        jit_subi(DR_T4, DR_T4, 1);
+        jit_rshr_u(DR_T4, DR_T1, DR_T4);
+        jit_andi(DR_T4, DR_T4, 1);
+    }
+    else
+    {
+        jit_lshi(DR_T1, DR_T1, 32);
+        jit_orr(DR_T1, DR_T1, DR_T2);
+        jit_subi(DR_T4, DR_T4, 1);
+        jit_lshr(DR_T1, DR_T1, DR_T4);
+        jit_rshi_u(DR_T4, DR_T1, 63);
+        jit_rshi_u(DR_T3, DR_T1, 31);
+    }
+
+    Mask(DR_T3, 32);
+
+    if (c.memory_operand)
+        StoreHost(DR_T0, DR_T3, 32, DR_T2);
+    else
+        StoreRegister(c.rm, 32, DR_T3);
+
+    EmitDoubleShiftFlags(right, 32, instruction.live & instruction.defs);
+#else
+    UNUSED(instruction);
+#endif
+}
+
+// From the result in T3 and the carry in T4
+void DynarecEmitter::EmitDoubleShiftFlags(bool right, int width, u16 needed)
+{
     if (needed == 0)
         return;
 

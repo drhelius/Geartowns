@@ -49,6 +49,13 @@ static const bool k_dynarec_x87_moves = false;
 #define DR_X1 DR_T4
 #endif
 
+// A byte register written alone and read soon after with the rest of it stalls these hosts until the store completes
+#if defined(__x86_64__) || defined(_M_X64)
+static const bool k_dynarec_merge_bytes = k_dynarec_x87_moves;
+#else
+static const bool k_dynarec_merge_bytes = false;
+#endif
+
 #if defined(X87_HOST_REGISTERS)
 static const bool k_dynarec_x87_host = k_dynarec_x87_moves;
 #else
@@ -3198,6 +3205,20 @@ void DynarecEmitter::StoreRegister(int index, int width, int r)
         jit_stxi_i(offset, DR_CPU, r);
     else if (width == 16)
         jit_stxi_s(offset, DR_CPU, r);
+    else if (k_dynarec_merge_bytes)
+    {
+        bool high = index >= 4;
+        offset = RegisterOffset(index & 3, 32);
+        LoadU32(DR_X0, DR_CPU, offset);
+        jit_andi(DR_X0, DR_X0, high ? ~0xFF00 : ~0xFF);
+        jit_extr_uc(DR_X1, r);
+
+        if (high)
+            jit_lshi(DR_X1, DR_X1, 8);
+
+        jit_orr(DR_X0, DR_X0, DR_X1);
+        jit_stxi_i(offset, DR_CPU, DR_X0);
+    }
     else
         jit_stxi_c(offset, DR_CPU, r);
 }

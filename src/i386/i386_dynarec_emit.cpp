@@ -4812,10 +4812,14 @@ void DynarecEmitter::EmitX87Load(Instruction& instruction, u32 first_mask)
     intptr_t tag = state + (intptr_t)offsetof(X87::X87_State, tag);
     intptr_t significand = (intptr_t)offsetof(X87::X87_Register, significand);
     intptr_t exponent = (intptr_t)offsetof(X87::X87_Register, sign_exponent);
-    jit_node* fallback = instruction.fallback;
     bool integer = c.opcode == 0xDB || c.opcode == 0xDF;
     u32 size = c.opcode == 0xDD ? 8 : c.opcode == 0xDF ? 2 : 4;
     u8 segment = EmitEscapeOperand(instruction, size, DYNAREC_READ);
+    jit_node* slow = jit_forward();
+    jit_node* done = jit_forward();
+
+    if (size != 8)
+        StoreTemp(1, DR_T0);
 
     if (size == 8)
         EmitLoad64(DR_T4, DR_T0, DR_T1);
@@ -4825,7 +4829,7 @@ void DynarecEmitter::EmitX87Load(Instruction& instruction, u32 first_mask)
     jit_node* zero = NULL;
 
     if (k_dynarec_x87_host)
-        EmitX87HostOperand(DR_X0, DR_T4, size, integer, fallback);
+        EmitX87HostOperand(DR_X0, DR_T4, size, integer, slow);
     else if (integer)
     {
         if (size == 2)
@@ -4860,8 +4864,8 @@ void DynarecEmitter::EmitX87Load(Instruction& instruction, u32 first_mask)
         zero = jit_beqi(DR_T1, 0);
         jit_rshi_u(DR_T2, DR_T4, mantissa_bits);
         jit_andi(DR_T2, DR_T2, field);
-        jit_patch_at(jit_beqi(DR_T2, 0), fallback);
-        jit_patch_at(jit_beqi(DR_T2, field), fallback);
+        jit_patch_at(jit_beqi(DR_T2, 0), slow);
+        jit_patch_at(jit_beqi(DR_T2, field), slow);
         jit_addi(DR_T2, DR_T2, bias);
         jit_orr(DR_X1, DR_X1, DR_T2);
         jit_lshi(DR_X0, DR_T4, 64 - mantissa_bits);
@@ -4883,7 +4887,7 @@ void DynarecEmitter::EmitX87Load(Instruction& instruction, u32 first_mask)
     jit_lshi(DR_T4, DR_T2, 1);
     jit_rshr_u(DR_T4, DR_T3, DR_T4);
     jit_andi(DR_T4, DR_T4, 3);
-    jit_patch_at(jit_bnei(DR_T4, 3), fallback);
+    jit_patch_at(jit_bnei(DR_T4, 3), slow);
 
     if (m_i586 && !instruction.fpu_idle)
     {
@@ -4924,6 +4928,14 @@ void DynarecEmitter::EmitX87Load(Instruction& instruction, u32 first_mask)
     jit_stxi_s(state + (intptr_t)offsetof(X87::X87_State, operand_selector), DR_T0, DR_T1);
     LoadTemp(DR_T1, 0);
     jit_stxi_i(state + (intptr_t)offsetof(X87::X87_State, operand_offset), DR_T0, DR_T1);
+    jit_patch_at(jit_jmpi(), done);
+    jit_link(slow);
+
+    if (m_i586)
+        EmitX87Wait(instruction, first_mask);
+
+    EmitX87DirectCall(instruction, segment, 1);
+    jit_link(done);
 }
 
 bool DynarecEmitter::IsX87Store(const I386::InstructionContext& c) const
@@ -5978,15 +5990,20 @@ void DynarecEmitter::EmitX87TrackedLoad(Instruction& instruction, u32 first_mask
     u32 size = c.opcode == 0xDD ? 8 : c.opcode == 0xDF ? 2 : 4;
     u8 segment = EmitEscapeOperand(instruction, size, DYNAREC_READ);
     int top = (m_x87_top + 7) & 7;
+    bool can_fail = !integer || m_x87_tags[top] != DYNAREC_X87_EMPTY;
+    jit_node* slow = can_fail ? jit_forward() : NULL;
+
+    if (can_fail && size != 8)
+        StoreTemp(1, DR_T0);
 
     if (size == 8)
         EmitLoad64(DR_T4, DR_T0, DR_T1);
     else
         LoadHost(DR_T4, DR_T0, (int)size * 8);
 
-    EmitX87HostOperand(DR_X0, DR_T4, size, integer, instruction.fallback);
+    EmitX87HostOperand(DR_X0, DR_T4, size, integer, slow);
     jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
-    CheckX87Tag(top, true, instruction.fallback);
+    CheckX87Tag(top, true, slow);
 
     if (m_i586 && !instruction.fpu_idle)
     {
@@ -5997,6 +6014,21 @@ void DynarecEmitter::EmitX87TrackedLoad(Instruction& instruction, u32 first_mask
     jit_stxi(GetX87Register(top), DR_T0, DR_X0);
     StoreX87Double(top);
     EmitX87State(c, segment, top, top, -1, false);
+
+    if (can_fail)
+    {
+        jit_node* done = jit_forward();
+        jit_patch_at(jit_jmpi(), done);
+        jit_link(slow);
+
+        if (m_i586)
+            EmitX87Wait(instruction, first_mask);
+
+        EmitX87DirectCall(instruction, segment, 1);
+        ExitX87Slow(instruction);
+        jit_link(done);
+    }
+
     SetX87State(segment, top, top, -1, false);
 #else
     UNUSED(instruction);

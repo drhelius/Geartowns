@@ -537,6 +537,27 @@ bool HardDiskImage::GetDataInfo(u64* size, s64* modified) const
         ((m_data_path != m_path) && MediaFile::GetFileInfo(m_path.c_str(), size, modified));
 }
 
+static bool WriteImageChunk(MediaFile* file, u64 offset, const u8* data, size_t size)
+{
+    static const u8 zero[4096] = { };
+    size_t start = 0;
+
+    for (size_t i = 0; i < size; i += sizeof(zero))
+    {
+        size_t length = MIN(sizeof(zero), size - i);
+
+        if (memcmp(data + i, zero, length) != 0)
+            continue;
+
+        if ((i > start) && !file->WriteAt(offset + start, data + start, i - start))
+            return false;
+
+        start = i + length;
+    }
+
+    return (start == size) || file->WriteAt(offset + start, data + start, size - start);
+}
+
 bool HardDiskImage::CreateWorkingCopy()
 {
     std::string temporary = m_working_path + ".tmp";
@@ -547,13 +568,18 @@ bool HardDiskImage::CreateWorkingCopy()
 
     std::vector<u8> chunk(1024 * 1024);
     u32 chunk_blocks = (u32)chunk.size() / k_hard_disk_block_size;
-    bool ok = true;
+    s64 last = (s64)m_blocks * k_hard_disk_block_size - 1;
+    u8 zero = 0;
+    bool sparse = copy->Seek(last) && (copy->Tell() == last);
+    bool ok = !sparse || (copy->Write(&zero, 1) == 1);
 
     for (u64 lba = 0; ok && (lba < m_blocks); lba += chunk_blocks)
     {
         u32 count = (u32)MIN((u64)chunk_blocks, m_blocks - lba);
+        size_t size = (size_t)count * k_hard_disk_block_size;
+        u64 offset = lba * k_hard_disk_block_size;
         ok = ReadImage((u32)lba, chunk.data(), count) &&
-            copy->WriteAt(lba * k_hard_disk_block_size, chunk.data(), (u64)count * k_hard_disk_block_size);
+            (sparse ? WriteImageChunk(copy, offset, chunk.data(), size) : copy->WriteAt(offset, chunk.data(), size));
     }
 
     ok = copy->Flush() && ok;

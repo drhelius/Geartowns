@@ -540,7 +540,7 @@ bool HardDiskImage::GetDataInfo(u64* size, s64* modified) const
 bool HardDiskImage::CreateWorkingCopy()
 {
     std::string temporary = m_working_path + ".tmp";
-    MediaFile* copy = MediaFile::OpenNewFile(temporary.c_str());
+    MediaFile* copy = MediaFile::OpenNewFile(temporary.c_str(), true);
 
     if (!IsValidPointer(copy))
         return false;
@@ -836,6 +836,7 @@ bool HardDiskImage::Create(const char* path, u64 size, bool formatted)
         return false;
     }
 
+    set_file_sparse(path);
     u8 zero = 0;
     bool ok = (fseek(file, (long)(size - 1), SEEK_SET) == 0) && (fwrite(&zero, 1, 1, file) == 1);
     ok = ok && (!formatted || FormatImage(file, (u32)(size / k_hard_disk_block_size)));

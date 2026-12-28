@@ -27,6 +27,7 @@
 #if defined(_WIN32)
 #include <direct.h>
 #include <windows.h>
+#include <winioctl.h>
 #else
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -125,6 +126,23 @@ inline bool remove_file_utf8(const char* path)
     return remove(path) == 0;
 }
 #endif
+
+inline void set_file_sparse(const char* path)
+{
+#if defined(_WIN32)
+    HANDLE file = CreateFileW(utf8_to_wstring(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+
+    if (file != INVALID_HANDLE_VALUE)
+    {
+        DWORD bytes = 0;
+        DeviceIoControl(file, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &bytes, NULL);
+        CloseHandle(file);
+    }
+#else
+    UNUSED(path);
+#endif
+}
 
 inline bool create_directory_if_not_exists(const char* path)
 {

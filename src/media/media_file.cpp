@@ -56,7 +56,7 @@ MediaFile* MediaFile::OpenFile(const char* path, bool writable)
     return NULL;
 }
 
-MediaFile* MediaFile::OpenNewFile(const char* path)
+MediaFile* MediaFile::OpenNewFile(const char* path, bool sparse)
 {
 #if defined(__LIBRETRO__)
     if (MediaFileLibretro::HasVfsInterface())
@@ -74,7 +74,12 @@ MediaFile* MediaFile::OpenNewFile(const char* path)
     MediaFile* file = new MediaFileNative;
 
     if (file->Create(path))
+    {
+        if (sparse)
+            set_file_sparse(path);
+
         return file;
+    }
 
     SafeDelete(file);
     return NULL;

@@ -1170,8 +1170,8 @@ void DynarecEmitter::Classify(Instruction& instruction)
             // DAA, DAS, AAA, AAS
         case 0x62:
             // BOUND
-        case 0x9B: case 0x9E: case 0x9F:
-            // WAIT, SAHF, LAHF
+        case 0x9E: case 0x9F:
+            // SAHF, LAHF
         case 0xD4: case 0xD5: case 0xD6: case 0xD7:
             // AAM, AAD, SALC, XLAT
             instruction.kind = DYNAREC_HELPER;
@@ -1202,6 +1202,10 @@ void DynarecEmitter::Classify(Instruction& instruction)
             else
                 instruction.kind = DYNAREC_HELPER;
 
+            break;
+        case 0x9B:
+            // WAIT
+            SetNative(instruction, 6, true);
             break;
         case 0xC9:
             // LEAVE
@@ -3957,6 +3961,9 @@ void DynarecEmitter::EmitNative(Instruction& instruction, int index)
             LoadRegister(DR_T4, opcode & 7, width);
             EmitPush(instruction, width, width);
             break;
+        case 0x9B:
+            EmitWait(instruction);
+            break;
         case 0x9C:
             LoadU32(DR_T4, DR_CPU, Offset(&m_cpu->m_state.eflags));
 
@@ -5195,11 +5202,11 @@ u32 DynarecEmitter::GetX87Form(const I386::InstructionContext& c) const
 
 void DynarecEmitter::EmitX87Wait(Instruction& instruction, u32 first_mask)
 {
-    if (instruction.fpu_idle)
-        return;
-
     u32 busy = 0;
     m_cpu->Get586EscapeClocks(instruction.context, busy);
+
+    if (instruction.fpu_idle && busy == 0)
+        return;
 
 #if __WORDSIZE == 64
     jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_tsc_source));
@@ -5213,7 +5220,7 @@ void DynarecEmitter::EmitX87Wait(Instruction& instruction, u32 first_mask)
     jit_addr(DR_T0, DR_T0, DR_T1);
     jit_addi(DR_T0, DR_T0, (jit_word_t)instruction.before - (first_mask != 0 ? 1 : 0));
     jit_ldxi(DR_T1, DR_CPU, Offset(&m_cpu->m_586_fpu_free));
-    jit_node* free = jit_bler_u(DR_T1, DR_T0);
+    jit_node* free = busy == 0 ? jit_bler_u(DR_T1, DR_T0) : NULL;
 #endif
 
     jit_prepare();
@@ -5225,7 +5232,8 @@ void DynarecEmitter::EmitX87Wait(Instruction& instruction, u32 first_mask)
     jit_finishi((jit_pointer_t)&I386::Dynarec586Wait);
 
 #if __WORDSIZE == 64
-    jit_patch(free);
+    if (IsValidPointer(free))
+        jit_patch(free);
 #endif
 }
 
@@ -5374,6 +5382,12 @@ bool DynarecEmitter::IsX87HostArithmetic(const I386::InstructionContext& c) cons
     int operation = (c.modrm >> 3) & 7;
 
     return (operation == 0 || operation == 1 || operation == 4 || operation == 5) &&
+        (c.opcode == 0xD8 || c.opcode == 0xDC || (c.opcode == 0xDE && !c.memory_operand));
+}
+
+bool DynarecEmitter::IsX87HostDivision(const I386::InstructionContext& c) const
+{
+    return ((c.modrm >> 3) & 7) >= 6 &&
         (c.opcode == 0xD8 || c.opcode == 0xDC || (c.opcode == 0xDE && !c.memory_operand));
 }
 
@@ -5633,7 +5647,8 @@ void DynarecEmitter::ForgetX87Registers()
 bool DynarecEmitter::IsX87Tracked(const I386::InstructionContext& c) const
 {
     return m_x87_tracked && m_x87_top >= 0 && ((IsX87Move(c) && c.opcode != 0xDF) || IsX87Load(c) || IsX87Store(c) ||
-        (IsX87Direct(c) && IsX87HostArithmetic(c)));
+        (IsX87Direct(c) && IsX87HostArithmetic(c)) ||
+        (!m_x87_extended && IsX87HostDivision(c) && (m_i586 || IsX87Direct(c))));
 }
 
 // What the instruction does to the known state when EmitX87Tracked doesn't take it
@@ -5916,7 +5931,7 @@ bool DynarecEmitter::NeedsX87State(const Instruction& instruction) const
     if (c.two_byte)
         return I386::IsMMX(c.opcode2) || c.opcode2 == 0xAE;
 
-    return c.opcode == 0x9B || (c.opcode >= 0xD8 && c.opcode <= 0xDF && !IsX87Tracked(c));
+    return c.opcode >= 0xD8 && c.opcode <= 0xDF && !IsX87Tracked(c);
 }
 
 void DynarecEmitter::EmitX87Pending(const X87Pending& pending)
@@ -6361,20 +6376,23 @@ void DynarecEmitter::EmitX87TrackedArithmetic(Instruction& instruction, u32 firs
     if (!truncated)
         LoadX87Operands(target, source);
 
-    // The target of a reversed subtraction goes second, F0 is always the first source too
-    int second = operation == 5 ? DR_F0 : DR_F1;
+    // The target of a reversed operation goes second, F0 is always the first source too
+    bool reversed = operation == 5 || operation == 7;
+    int second = reversed ? DR_F0 : DR_F1;
 
     if (source >= 0)
         jit_ldxi_d(second, DR_T0, GetX87Register(source));
     else
         jit_movr_w_d(second, DR_X1);
 
-    jit_ldxi_d(operation == 5 ? DR_F1 : DR_F0, DR_T0, GetX87Register(target));
+    jit_ldxi_d(reversed ? DR_F1 : DR_F0, DR_T0, GetX87Register(target));
 
     if (operation == 0)
         jit_addr_d(DR_F0, DR_F0, DR_F1);
     else if (operation == 1)
         jit_mulr_d(DR_F0, DR_F0, DR_F1);
+    else if (operation >= 6)
+        jit_divr_d(DR_F0, DR_F0, DR_F1);
     else
         jit_subr_d(DR_F0, DR_F0, DR_F1);
 
@@ -6387,7 +6405,7 @@ void DynarecEmitter::EmitX87TrackedArithmetic(Instruction& instruction, u32 firs
         jit_andi(DR_T3, DR_T1, 0x1FFFFFFF);
 
         if (truncated)
-            jit_patch_at(jit_beqi(DR_T3, 0), exact);
+            jit_patch_at(jit_beqi(DR_T3, 0), operation >= 6 ? slow : exact);
         else
         {
             jit_patch_at(jit_beqi(DR_T3, 0x10000000), slow);
@@ -6407,9 +6425,9 @@ void DynarecEmitter::EmitX87TrackedArithmetic(Instruction& instruction, u32 firs
 
     if (rounding)
     {
-        jit_stxi(operands, DR_T0, DR_X0);
-        jit_stxi(operands + 8, DR_T0, DR_X1);
-        jit_movi(DR_T1, m_x87_rounding | (operation + 1));
+        jit_stxi(operands, DR_T0, operation == 7 ? DR_X1 : DR_X0);
+        jit_stxi(operands + 8, DR_T0, operation == 7 ? DR_X0 : DR_X1);
+        jit_movi(DR_T1, m_x87_rounding | (MIN(operation, 6) + 1));
         jit_stxi_i(state + (intptr_t)offsetof(X87::X87_State, rounding), DR_T0, DR_T1);
     }
 
@@ -6428,6 +6446,10 @@ void DynarecEmitter::EmitX87TrackedArithmetic(Instruction& instruction, u32 firs
 
     // A zero is right from a zero factor or from equal terms
     jit_link(zero);
+
+    if (operation >= 6)
+        jit_patch_at(jit_jmpi(), slow);
+
     jit_lshi(DR_T3, DR_T1, 1);
     jit_patch_at(jit_bnei(DR_T3, 0), slow);
 
@@ -6520,6 +6542,24 @@ bool DynarecEmitter::IsX87Control(const I386::InstructionContext& c) const
         return (c.opcode == 0xD9 || c.opcode == 0xDD) && c.reg >= 4 && c.reg <= 6;
 
     return c.opcode == 0xDB && c.reg == 4;
+}
+
+void DynarecEmitter::EmitWait(Instruction& instruction)
+{
+    if (m_x87_checked)
+        return;
+
+    LoadU32(DR_T0, DR_CPU, Offset(&m_cpu->m_state.cr0));
+    jit_andi(DR_T0, DR_T0, 0x0A);
+    jit_patch_at(jit_beqi(DR_T0, 0x0A), instruction.fallback);
+
+    if (!IsValidPointer(m_cpu->m_x87))
+        return;
+
+    jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_x87));
+    jit_ldxi_us(DR_T0, DR_T0, X87::GetStateOffset() + (intptr_t)offsetof(X87::X87_State, status));
+    jit_andi(DR_T0, DR_T0, 0x0080);
+    jit_patch_at(jit_bnei(DR_T0, 0), instruction.fallback);
 }
 
 // Every x87 exception masked and none pending, so no native raises one, calls the error callback or skips a store. T0

@@ -372,6 +372,42 @@ bool X87::FastOperate(int operation, const X87_Register& a, const X87_Register& 
     return FastSubtractMagnitudes(x, y, sign_x, precision, mode, result, flags);
 }
 
+static bool FastDivide(const X87::X87_Register& a, const X87::X87_Register& b, u16 control, X87::X87_Register& result,
+    u32& flags)
+{
+    if (!FastPlain(a) || !FastPlain(b) || a.significand == 0 || b.significand == 0)
+        return false;
+
+    bool sign = ((a.sign_exponent ^ b.sign_exponent) & 0x8000) != 0;
+    bool whole = a.significand >= b.significand;
+    s32 exp = (a.sign_exponent & 0x7FFF) - (b.sign_exponent & 0x7FFF) + (whole ? 0x3FFF : 0x3FFE);
+    u64 remainder = a.significand;
+    u64 quotient = 0;
+    u64 extra = 0;
+
+    for (int i = 0; i < 128; i++)
+    {
+        bool carry = false;
+
+        if (i != 0 || !whole)
+        {
+            carry = (remainder & k_x87_fast_top) != 0;
+            remainder <<= 1;
+        }
+
+        bool bit = carry || remainder >= b.significand;
+
+        if (bit)
+            remainder -= b.significand;
+
+        u64& target = i < 64 ? quotient : extra;
+        target = (target << 1) | (bit ? 1 : 0);
+    }
+
+    extra |= remainder != 0 ? 1 : 0;
+    return FastRound(sign, exp, quotient, extra, FastPrecision(control), (control >> 10) & 3, result, flags);
+}
+
 bool X87::IsRoundedUp() const
 {
     if (m_state.rounding == k_rounding_store)
@@ -393,6 +429,10 @@ bool X87::IsRoundedUp() const
         values[i].host = 1;
         values[i] = FromHost(values[i]);
     }
+
+    if ((m_state.rounding & 7) == 7)
+        return FastDivide(values[0], values[1], (u16)m_state.rounding, result, flags) &&
+            (flags & k_x87_fast_round_up) != 0;
 
     return FastOperate((int)(m_state.rounding & 7) - 1, values[0], values[1], (u16)m_state.rounding, result, flags) &&
         (flags & k_x87_fast_round_up) != 0;

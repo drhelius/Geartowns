@@ -320,10 +320,12 @@ private:
     void EmitX87HostMark(int address, int base, int temp);
     void EmitX87HostStore(bool wide, jit_node* slow);
     bool IsX87HostArithmetic(const I386::InstructionContext& c) const;
+    bool IsX87HostDivision(const I386::InstructionContext& c) const;
     void EmitX87HostArithmetic(Instruction& instruction, u8 segment, jit_node* slow);
     void EmitX87HostExact(int operation, jit_node* slow);
     void EmitX87DirectCall(Instruction& instruction, u8 segment, int host);
     void EmitX87Pointers(const I386::InstructionContext& c, u8 segment);
+    void EmitWait(Instruction& instruction);
     void EmitX87Ready(jit_node* fallback);
     void EmitLoadControlWord(Instruction& instruction);
     bool IsX87Move(const I386::InstructionContext& c) const;

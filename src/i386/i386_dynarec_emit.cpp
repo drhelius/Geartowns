@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include "i386_dynarec_emit.h"
+#include "exec_memory.h"
 #include "x87.h"
 
 #if !defined(GT_DISABLE_DYNAREC)
@@ -751,6 +752,47 @@ bool DynarecEmitter::CanLiveImmediate(const Instruction& instruction) const
         ((opcode == 0xF6 || opcode == 0xF7) && c.reg <= 1);
 }
 
+void DynarecEmitter::LoadLiveOperand(int r, const u8* host, u8 size)
+{
+#if defined(__aarch64__) && !defined(GT_BIG_ENDIAN) && __WORDSIZE == 64
+    if (m_block->live_count > 1)
+    {
+        intptr_t offset = host - m_instructions[m_count - 1].host;
+
+        if (size == 1)
+            jit_ldxi_uc(r, JIT_V(5), offset);
+        else if (size == 2)
+            jit_ldxi_us(r, JIT_V(5), offset);
+        else
+            LoadU32(r, JIT_V(5), offset);
+
+        return;
+    }
+#endif
+
+#if (defined(__x86_64__) || defined(_M_X64)) && __WORDSIZE == 64
+    ExecMemory* memory = m_cpu->m_dynarec_memory;
+
+    if (memory->GetWriteView() != memory->GetExecuteView())
+    {
+        jit_ldxi(r, DR_CPU, Offset(&m_cpu->m_dynarec_ram));
+        jit_addi(r, r, host - m_cpu->m_dynarec_ram);
+        LoadHost(r, r, size * 8);
+        return;
+    }
+
+    if (size == 1)
+        jit_ldi_uc(r, (jit_pointer_t)host);
+    else if (size == 2)
+        jit_ldi_us(r, (jit_pointer_t)host);
+    else
+        jit_ldi_ui(r, (jit_pointer_t)host);
+#else
+    jit_movi(r, (jit_word_t)(uintptr_t)host);
+    LoadHost(r, r, size * 8);
+#endif
+}
+
 // The constant value, or a live immediate read now, sign-extended from one byte when sign, masked to width
 void DynarecEmitter::EmitImmediate(int r, const Instruction& instruction, u32 value, int width, bool sign)
 {
@@ -760,8 +802,7 @@ void DynarecEmitter::EmitImmediate(int r, const Instruction& instruction, u32 va
         return;
     }
 
-    jit_movi(r, (jit_word_t)(uintptr_t)(instruction.host + instruction.immediate_position));
-    LoadHost(r, r, instruction.immediate_size * 8);
+    LoadLiveOperand(r, instruction.host + instruction.immediate_position, instruction.immediate_size);
 
     if (sign && instruction.immediate_size == 1)
     {
@@ -2580,6 +2621,10 @@ void DynarecEmitter::EmitBlock()
     jit_movi(DR_T0, (jit_word_t)(u32)(m_block - m_cpu->m_dynarec_blocks));
     jit_stxi_i(Offset(&m_cpu->m_dynarec_current), DR_CPU, DR_T0);
     m_block_start = jit_label();
+#if defined(__aarch64__) && !defined(GT_BIG_ENDIAN) && __WORDSIZE == 64
+    if (m_block->live_count > 1)
+        jit_movi(JIT_V(5), (jit_word_t)(uintptr_t)m_instructions[m_count - 1].host);
+#endif
     m_leave = jit_forward();
     m_leave_used = false;
     m_cold_count = 0;
@@ -3471,8 +3516,7 @@ u8 DynarecEmitter::EmitEffectiveOffset(int r, int t, const Instruction& instruct
     if ((instruction.live_operands & k_live_displacement) != 0)
     {
         int d = initialized ? t : r;
-        jit_movi(d, (jit_word_t)(uintptr_t)(instruction.host + instruction.displacement_position));
-        LoadHost(d, d, instruction.displacement_size * 8);
+        LoadLiveOperand(d, instruction.host + instruction.displacement_position, instruction.displacement_size);
 
         if (instruction.displacement_size == 1)
             jit_extr_c(d, d);
@@ -3559,18 +3603,18 @@ void DynarecEmitter::EmitLimitCheck(int r, int t1, int t2, u8 segment, u32 size,
 void DynarecEmitter::EmitHostAddress(int r, int t1, int t2, int t3, u8 segment, u32 size, int access,
     jit_node* fallback, bool bus)
 {
-    // A flat access can only wrap past the end of a page, which falls back below
-    bool flat = (m_key & k_dynarec_key_flat) != 0 && (k_i386_flat_segments & (1 << segment)) != 0;
+    u8 key = (k_i386_flat_segments & (1 << segment)) != 0 ? m_key & (k_dynarec_key_flat | k_dynarec_key_aligned) : 0;
     bool tagged = (m_key & k_dynarec_key_paging) != 0 && sizeof(I386::TLBEntry) == 32;
 
-    if (flat)
-    {
+    if (key != 0)
         EmitLowLimitCheck(r, t2, segment, fallback);
+    else
+        EmitLimitCheck(r, t1, t2, segment, size, access, fallback);
+
+    if (key == k_dynarec_key_flat)
         jit_movr(t1, r);
-    }
     else
     {
-        EmitLimitCheck(r, t1, t2, segment, size, access, fallback);
         LoadU32(t1, DR_CPU, Offset(&m_cpu->m_state.segments[segment].base));
         jit_addr(t1, t1, r);
         Mask(t1, 32);
@@ -5200,13 +5244,13 @@ u32 DynarecEmitter::GetX87Form(const I386::InstructionContext& c) const
         (m_cpu->m_state.execution_mode == I386_MODE_PROTECTED ? 1U << 18 : 0);
 }
 
-void DynarecEmitter::EmitX87Wait(Instruction& instruction, u32 first_mask)
+bool DynarecEmitter::EmitX87Wait(Instruction& instruction, u32 first_mask)
 {
     u32 busy = 0;
     m_cpu->Get586EscapeClocks(instruction.context, busy);
 
     if (instruction.fpu_idle && busy == 0)
-        return;
+        return false;
 
 #if __WORDSIZE == 64
     jit_ldxi(DR_T0, DR_CPU, Offset(&m_cpu->m_tsc_source));
@@ -5235,6 +5279,8 @@ void DynarecEmitter::EmitX87Wait(Instruction& instruction, u32 first_mask)
     if (IsValidPointer(free))
         jit_patch(free);
 #endif
+
+    return true;
 }
 
 bool DynarecEmitter::IsX87Direct(const I386::InstructionContext& c) const
@@ -6345,9 +6391,7 @@ void DynarecEmitter::EmitX87TrackedArithmetic(Instruction& instruction, u32 firs
         StoreTemp(1, DR_T0);
     }
 
-    if (m_i586)
-        EmitX87Wait(instruction, first_mask);
-
+    bool waited = m_i586 && EmitX87Wait(instruction, first_mask);
     jit_node* slow = jit_forward();
     jit_node* exact = jit_forward();
     jit_node* rounded = jit_forward();
@@ -6357,12 +6401,13 @@ void DynarecEmitter::EmitX87TrackedArithmetic(Instruction& instruction, u32 firs
 
     if (c.memory_operand)
     {
-        LoadTemp(DR_T3, 1);
+        if (waited)
+            LoadTemp(DR_T0, 1);
 
         if (c.opcode == 0xDC)
-            EmitLoad64(DR_T4, DR_T3, DR_T1);
+            EmitLoad64(DR_T4, DR_T0, DR_T1);
         else
-            LoadHost(DR_T4, DR_T3, 32);
+            LoadHost(DR_T4, DR_T0, 32);
 
         EmitX87HostOperand(DR_X1, DR_T4, c.opcode == 0xDC ? 8 : 4, false, slow);
     }
@@ -6382,7 +6427,7 @@ void DynarecEmitter::EmitX87TrackedArithmetic(Instruction& instruction, u32 firs
 
     if (source >= 0)
         jit_ldxi_d(second, DR_T0, GetX87Register(source));
-    else
+    else if (reversed || c.opcode == 0xDC)
         jit_movr_w_d(second, DR_X1);
 
     jit_ldxi_d(reversed ? DR_F1 : DR_F0, DR_T0, GetX87Register(target));
@@ -7107,10 +7152,7 @@ void DynarecEmitter::EmitMoveOffset(Instruction& instruction, int width, bool lo
 
     // The offset is the instruction's displacement for live operands
     if ((instruction.live_operands & k_live_displacement) != 0)
-    {
-        jit_movi(DR_T0, (jit_word_t)(uintptr_t)(instruction.host + instruction.displacement_position));
-        LoadHost(DR_T0, DR_T0, instruction.displacement_size * 8);
-    }
+        LoadLiveOperand(DR_T0, instruction.host + instruction.displacement_position, instruction.displacement_size);
     else
         jit_movi(DR_T0, (jit_word_t)c.immediate);
 

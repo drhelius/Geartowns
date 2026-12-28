@@ -30,7 +30,6 @@ struct jit_state;
 static const u8 k_dynarec_key_default32 = 0x01;
 static const u8 k_dynarec_key_paging = 0x02;
 static const u8 k_dynarec_key_stack32 = 0x04;
-static const u8 k_dynarec_key_flat = 0x20;
 static const u8 k_dynarec_key_low_limits = 0x80;
 // Above the CS limit: a block compiled again where a check of its bytes failed, and a hash of the bytes there
 static const u64 k_dynarec_key_alternate = 0x8000000000000000ULL;
@@ -263,6 +262,7 @@ private:
     void LoadHost(int r, int host, int width);
     void StoreHost(int host, int r, int width, int scratch);
     u8 EmitEffectiveOffset(int r, int t, const Instruction& instruction);
+    void LoadLiveOperand(int r, const u8* host, u8 size);
     void EmitImmediate(int r, const Instruction& instruction, u32 value, int width, bool sign);
     void SetLiveRegister(Instruction& instruction);
     void SetLiveOperands(Instruction& instruction);
@@ -310,7 +310,7 @@ private:
     void EmitX87StoreState(const I386::InstructionContext& c, u8 segment);
     void EmitX87SlowStore(Instruction& instruction, u32 first_mask, u8 segment, bool direct, jit_node* done);
     u32 GetX87Form(const I386::InstructionContext& c) const;
-    void EmitX87Wait(Instruction& instruction, u32 first_mask);
+    bool EmitX87Wait(Instruction& instruction, u32 first_mask);
     bool IsX87Direct(const I386::InstructionContext& c) const;
     bool IsX87Control(const I386::InstructionContext& c) const;
     void EmitX87Direct(Instruction& instruction, u32 first_mask);

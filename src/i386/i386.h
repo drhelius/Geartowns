@@ -1184,7 +1184,7 @@ private:
     void UpdateSegmentFastPaths();
     void UpdateSegmentFastPaths(const I386_Segment& segment);
     void UpdateSegmentFastPath(int index);
-    bool IsFlat() const;
+    u8 GetDynarecSegmentKey() const;
     void UpdateExecutionMode();
     void UpdateDebugState() const;
 
@@ -1766,6 +1766,7 @@ private:
     u32 m_low_limits[I386_SEGMENT_COUNT];
     u8 m_low_limit_segments;
     u8 m_flat_segments;
+    u8 m_aligned_segments;
     GT_Bus_Access_Context* m_bus_context;
     StepState m_step;
 
@@ -2027,6 +2028,8 @@ static const u32 k_i386_disassembler_pages = 0x100000;
 static const u32 k_i386_disassembler_page_size = 0x1000;
 
 static const u8 k_i386_flat_segments = (1 << I386_SEGMENT_ES) | (1 << I386_SEGMENT_SS) | (1 << I386_SEGMENT_DS);
+static const u8 k_dynarec_key_flat = 0x20;
+static const u8 k_dynarec_key_aligned = 0x40;
 static const u8 k_i386_segment_fast_read = 0x01;
 static const u8 k_i386_segment_fast_write = 0x02;
 static const u8 k_i386_segment_fast_execute = 0x04;

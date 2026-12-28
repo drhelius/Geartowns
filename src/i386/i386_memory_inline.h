@@ -254,12 +254,15 @@ INLINE u8* I386::GetRMWHost(int segment, u32 offset, int width)
     return read == write ? write : NULL;
 }
 
-// ES, SS and DS readable and writable up to 4 GB with base 0. Only protected mode counts, a real mode load changes a
-// base alone
-INLINE bool I386::IsFlat() const
+INLINE u8 I386::GetDynarecSegmentKey() const
 {
-    return m_state.execution_mode == I386_MODE_PROTECTED &&
-        (m_flat_segments & k_i386_flat_segments) == k_i386_flat_segments;
+    if (m_state.execution_mode != I386_MODE_PROTECTED)
+        return 0;
+
+    if ((m_flat_segments & k_i386_flat_segments) == k_i386_flat_segments)
+        return k_dynarec_key_flat;
+
+    return (m_aligned_segments & k_i386_flat_segments) == k_i386_flat_segments ? k_dynarec_key_aligned : 0;
 }
 
 // Stack accesses use the cached SS size. ESP only changes after the access succeeds

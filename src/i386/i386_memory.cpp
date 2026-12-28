@@ -112,7 +112,7 @@ void I386::UpdateSegmentFastPath(int index)
     const I386_Segment& segment = m_state.segments[index];
     bool executable = (segment.attributes & I386_SEGMENT_EXECUTABLE) != 0;
     bool low_limits = m_low_limit_segments != 0;
-    bool flat = IsFlat();
+    u8 key = GetDynarecSegmentKey();
 
     m_read_limits[index] = -1;
     m_write_limits[index] = -1;
@@ -153,17 +153,24 @@ void I386::UpdateSegmentFastPath(int index)
     else
         m_low_limit_segments &= (u8)~(1 << index);
 
-    if (segment.base == 0 && m_read_limits[index] == 0xFFFFFFFFLL && m_write_limits[index] == 0xFFFFFFFFLL)
+    bool full = m_read_limits[index] == 0xFFFFFFFFLL && m_write_limits[index] == 0xFFFFFFFFLL;
+
+    if (full && segment.base == 0)
         m_flat_segments |= (u8)(1 << index);
     else
         m_flat_segments &= (u8)~(1 << index);
 
+    if (full && (segment.base & 0xFFF) == 0)
+        m_aligned_segments |= (u8)(1 << index);
+    else
+        m_aligned_segments &= (u8)~(1 << index);
+
 #if !defined(GT_DISABLE_DYNAREC)
-    if (low_limits != (m_low_limit_segments != 0) || flat != IsFlat())
+    if (low_limits != (m_low_limit_segments != 0) || key != GetDynarecSegmentKey())
         m_dynarec_dirty = true;
 #else
     UNUSED(low_limits);
-    UNUSED(flat);
+    UNUSED(key);
 #endif
 
     u8 access_flags = 0;

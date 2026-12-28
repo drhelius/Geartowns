@@ -1123,6 +1123,7 @@ private:
     static void Dynarec586Wait(I386* cpu, uintptr_t before, uintptr_t weight, uintptr_t busy, uintptr_t first_mask);
     static void DynarecX87Settle(I386* cpu);
     static void DynarecX87Synchronize(I386* cpu);
+    static uintptr_t DynarecX87Rotate(I386* cpu, uintptr_t mode, uintptr_t mask);
     static void DynarecX87Direct(I386* cpu, uintptr_t host, uintptr_t form);
     template<bool i486, bool queued>
     static uintptr_t DynarecX87SlowStore(I386* cpu, uintptr_t form, uintptr_t site);

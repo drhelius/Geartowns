@@ -76,6 +76,7 @@ public:
         u32 host;
         u32 rounding;
         u64 rounding_operands[2];
+        u32 rotation;
     };
 
     static const u32 k_rounding_store = 8;
@@ -90,6 +91,7 @@ public:
     static intptr_t GetStateOffset();
     void Synchronize();
     void SettleStatus();
+    void RotateTo(int top);
     u16 GetControlWord() const;
     X87_Flavor GetFlavor() const;
     bool IsErrorPending() const;
@@ -123,6 +125,8 @@ private:
     void ExecuteD9(u8 modrm);
     bool ExecuteMemory(const X87_Operation& operation, u8* operand);
 
+    void Rotate(int places);
+    void Unrotate();
     int GetTop() const;
     void SetTop(int top);
     int GetTag(int index) const;

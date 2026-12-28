@@ -153,8 +153,7 @@ void I386::UpdateSegmentFastPath(int index)
     else
         m_low_limit_segments &= (u8)~(1 << index);
 
-    if (segment.base == 0 && m_low_limits[index] == 0 && m_read_limits[index] == 0xFFFFFFFFLL &&
-        m_write_limits[index] == 0xFFFFFFFFLL)
+    if (segment.base == 0 && m_read_limits[index] == 0xFFFFFFFFLL && m_write_limits[index] == 0xFFFFFFFFLL)
         m_flat_segments |= (u8)(1 << index);
     else
         m_flat_segments &= (u8)~(1 << index);

@@ -101,6 +101,17 @@ private:
         I386::DynarecSite* site;
     };
 
+    struct X87Pending
+    {
+        int top;
+        bool c1;
+        bool pointers;
+        u16 full;
+        u16 empty;
+        u16 opcode;
+        u32 eip;
+    };
+
     struct Instruction
     {
         I386::InstructionContext context;
@@ -155,6 +166,8 @@ private:
         u32 static_packed;
         bool live_register;
         bool fpu_idle;
+        X87Pending x87_before;
+        X87Pending x87_after;
         jit_node* guard;
         u8 guard_count;
         u8 guard_first[4];
@@ -261,6 +274,7 @@ private:
     void GetOperandBytes(Instruction& instruction, const u8* bytes) const;
     bool CanLiveImmediate(const Instruction& instruction) const;
     bool IsLiveImmediate(const Instruction& instruction) const;
+    void EmitLowLimitCheck(int r, int t, u8 segment, jit_node* fallback);
     void EmitLimitCheck(int r, int t1, int t2, u8 segment, u32 size, int access, jit_node* fallback);
     void EmitHostAddress(int r, int t1, int t2, int t3, u8 segment, u32 size, int access, jit_node* fallback, bool bus = true);
     void EmitOperandAddress(Instruction& instruction, int width, int access);
@@ -328,6 +342,12 @@ private:
     void ExitX87Slow(Instruction& instruction);
     void SetX87State(int segment, int top, int valid, int empty, bool rounding);
     void UpdateX87State(const Instruction& instruction);
+    bool NeedsX87State(const Instruction& instruction) const;
+    static bool IsX87Pending(const X87Pending& pending);
+    void ResetX87Pending();
+    void EmitX87StatusAndTag(const I386::InstructionContext& c, int top, int valid, int empty, bool clear);
+    void DeferX87State(const I386::InstructionContext& c, int top, int valid, int empty, bool clear);
+    void EmitX87Pending(const X87Pending& pending);
     void ForgetX87State();
     void ForgetX87Registers();
     void LoadX87Operands(int target, int source);
@@ -408,6 +428,8 @@ private:
     bool m_x87_host_set;
     bool m_x87_cs_set;
     int m_x87_segment;
+    bool m_x87_deferred;
+    X87Pending m_x87_pending;
     u32 m_586_weight;
     u32 m_first_mask;
     u32 m_exit_pair;

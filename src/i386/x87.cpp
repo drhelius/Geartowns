@@ -282,7 +282,7 @@ u16 X87::GetTagWord() const
     for (int i = 0; i < X87_REGISTER_COUNT; i++)
     {
         int value = ((m_state.tag >> (i * 2)) & 3) == 3 ? 3 : TagOf(FromHost(m_state.registers[i]));
-        tag |= (u16)(value << (i * 2));
+        tag |= (u16)(value << (((i + m_state.rotation) & 7) * 2));
     }
 
     return tag;
@@ -621,6 +621,7 @@ void X87::SanitizeState()
 
 void X87::Initialize()
 {
+    Unrotate();
     m_state.control = 0x037F;
     m_state.status = 0;
     m_state.tag = 0xFFFF;
@@ -636,9 +637,32 @@ void X87::Initialize()
     }
 }
 
+// Moves the registers and TOP together, so that recompiled code finds TOP where it expects it. The rotation is what
+// brings them back
+void X87::RotateTo(int top)
+{
+    Rotate((top - GetTop()) & 7);
+    m_state.host |= 0x10000;
+}
+
+void X87::Rotate(int places)
+{
+    X87_Register registers[X87_REGISTER_COUNT];
+    memcpy(registers, m_state.registers, sizeof(registers));
+
+    for (int i = 0; i < X87_REGISTER_COUNT; i++)
+        m_state.registers[(i + places) & 7] = registers[i];
+
+    int shift = (places & 7) * 2;
+    m_state.tag = (u16)((m_state.tag << shift) | (m_state.tag >> (16 - shift)));
+    SetTop(GetTop() + places);
+    m_state.rotation = (m_state.rotation - places) & 7;
+}
+
 void X87::Synchronize()
 {
     SettleStatus();
+    Unrotate();
 
     if (m_state.host == 0)
         return;
@@ -902,7 +926,7 @@ bool X87::ExecuteMemory(const X87_Operation& operation, u8* operand)
                     Save(operand, operation.protected_mode, operation.operand32);
                     return true;
                 case 7:
-                    write_u16_le(operand, m_state.status);
+                    write_u16_le(operand, GetStatusWord());
                     return true;
                 default:
                     return false;
@@ -1813,6 +1837,7 @@ void X87::Remainder(bool ieee)
 
 u32 X87::StoreEnvironment(u8* buffer, bool protected_mode, bool operand32)
 {
+    Unrotate();
     u16 tag = GetTagWord();
     u32 instruction = m_state.instruction_offset;
     u32 operand = m_state.operand_offset;
@@ -1872,6 +1897,7 @@ u32 X87::StoreEnvironment(u8* buffer, bool protected_mode, bool operand32)
 u32 X87::LoadEnvironment(const u8* buffer, bool protected_mode, bool operand32)
 {
     u16 tag = 0;
+    Unrotate();
 
     if (operand32)
     {

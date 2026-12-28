@@ -43,7 +43,7 @@ INLINE void X87::SettleStatus()
 {
     if (m_state.rounding != 0)
     {
-        m_state.status = GetStatusWord();
+        m_state.status = (u16)((m_state.status & ~0x0200) | (IsRoundedUp() ? 0x0200 : 0));
         m_state.rounding = 0;
     }
 }
@@ -65,10 +65,18 @@ INLINE bool X87::IsErrorPending() const
 
 INLINE u16 X87::GetStatusWord() const
 {
-    if (m_state.rounding == 0)
-        return m_state.status;
+    u16 status = (u16)((m_state.status & ~0x3800) | ((m_state.status + (m_state.rotation << 11)) & 0x3800));
 
-    return (u16)((m_state.status & ~0x0200) | (IsRoundedUp() ? 0x0200 : 0));
+    if (m_state.rounding == 0)
+        return status;
+
+    return (u16)((status & ~0x0200) | (IsRoundedUp() ? 0x0200 : 0));
+}
+
+INLINE void X87::Unrotate()
+{
+    if (m_state.rotation != 0)
+        Rotate((int)m_state.rotation);
 }
 
 INLINE int X87::GetTop() const

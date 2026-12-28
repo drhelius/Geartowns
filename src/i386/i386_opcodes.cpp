@@ -2684,6 +2684,18 @@ void I386::DynarecX87Synchronize(I386* cpu)
     cpu->m_x87->Synchronize();
 }
 
+uintptr_t I386::DynarecX87Rotate(I386* cpu, uintptr_t mode, uintptr_t mask)
+{
+    const X87::X87_State& state = *cpu->m_x87->GetHostState();
+    u32 current = state.control | ((u32)state.status << 16);
+
+    if (((current ^ (u32)mode) & (u32)mask) != 0)
+        return 0;
+
+    cpu->m_x87->RotateTo((int)(mode >> 27) & 7);
+    return 1;
+}
+
 void I386::DynarecX87Direct(I386* cpu, uintptr_t host, uintptr_t form)
 {
     X87_Operation operation = {};

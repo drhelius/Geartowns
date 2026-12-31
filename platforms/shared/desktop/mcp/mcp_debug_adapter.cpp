@@ -228,7 +228,7 @@ json DebugAdapter::Reset(const std::string& boot, const json& stop_at_start)
     ClearControllerState();
 
     json result = {{"success", true}};
-    FinishStart(stop_at_start, result);
+    FinishStart(result);
     return result;
 }
 
@@ -240,15 +240,12 @@ void DebugAdapter::OverrideStart(const json& stop_at_start)
     emu_debug_override_start(stop_at_start.get<bool>());
 }
 
-void DebugAdapter::FinishStart(const json& stop_at_start, json& result)
+void DebugAdapter::FinishStart(json& result)
 {
     emu_debug_clear_start_override();
 
     if (result.contains("error"))
         return;
-
-    if (stop_at_start.is_boolean() && config_debug.debug)
-        emu_resume();
 
     result["paused"] = emu_is_debug_idle() || emu_is_paused();
 }

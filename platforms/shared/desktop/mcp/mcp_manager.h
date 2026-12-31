@@ -219,7 +219,6 @@ public:
         m_tcp_address = "127.0.0.1";
         m_pending_media_load = false;
         m_pending_media_load_request_id = json();
-        m_pending_media_load_stop = json();
         m_reported_breakpoint_stops = 0;
         reset_input_macro();
         reset_controller_macro();
@@ -261,7 +260,6 @@ public:
         m_delayed_releases.clear();
         m_pending_media_load = false;
         m_pending_media_load_file_path.clear();
-        m_pending_media_load_stop = json();
         emu_debug_clear_start_override();
         reset_input_macro();
         reset_controller_macro();
@@ -296,7 +294,6 @@ public:
         ReleasePendingButtons();
         m_pending_media_load = false;
         m_pending_media_load_file_path.clear();
-        m_pending_media_load_stop = json();
         emu_debug_clear_start_override();
         release_input_macro_keys();
         reset_input_macro();
@@ -410,13 +407,12 @@ public:
             DebugResponse* response = new DebugResponse();
             response->requestId = m_pending_media_load_request_id;
             response->result = m_debug_adapter->FinishLoadMedia(m_pending_media_load_file_path);
-            m_debug_adapter->FinishStart(m_pending_media_load_stop, response->result);
+            m_debug_adapter->FinishStart(response->result);
 
             UpdateResponseError(response);
 
             m_pending_media_load = false;
             m_pending_media_load_file_path.clear();
-            m_pending_media_load_stop = json();
             m_response_queue.Push(response);
         }
 
@@ -431,17 +427,17 @@ public:
                 DebugResponse* response = new DebugResponse();
                 response->requestId = command->requestId;
 
-                m_pending_media_load_stop = tool == "load_media" ? command->arguments.value("stop_at_start", json()) : json();
-                m_debug_adapter->OverrideStart(m_pending_media_load_stop);
-
                 if (tool == "load_media")
+                {
+                    m_debug_adapter->OverrideStart(command->arguments.value("stop_at_start", json()));
                     response->result = m_debug_adapter->StartLoadMedia(command->arguments.value("file_path", ""));
+                }
                 else
                     response->result = m_debug_adapter->StartInsertPlaylistDisc(command->arguments.value("index", -1));
 
                 if (response->result.contains("error"))
                 {
-                    m_debug_adapter->FinishStart(m_pending_media_load_stop, response->result);
+                    m_debug_adapter->FinishStart(response->result);
                     UpdateResponseError(response);
                     m_response_queue.Push(response);
                 }
@@ -2055,7 +2051,6 @@ private:
     bool m_pending_media_load;
     json m_pending_media_load_request_id;
     std::string m_pending_media_load_file_path;
-    json m_pending_media_load_stop;
     std::vector<DelayedButtonRelease> m_delayed_releases;
     McpInputMacroState m_input_macro;
     McpControllerMacroState m_controller_macro;

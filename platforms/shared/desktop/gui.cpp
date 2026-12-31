@@ -608,7 +608,6 @@ static void start_loading_rom(const char* path, const char* symbol_path)
     loading_auto = true;
     loading_keep_debug = false;
     gui_debug_auto_save_settings();
-    emu_resume();
 
     strncpy_fit(loading_rom_path, path, sizeof(loading_rom_path));
 
@@ -637,7 +636,6 @@ void gui_load_physical_cdrom(const char* device_id)
     loading_auto = true;
     loading_keep_debug = false;
     gui_debug_auto_save_settings();
-    emu_resume();
 
     strncpy_fit(loading_rom_path, device_id, sizeof(loading_rom_path));
     loading_symbol_path[0] = '\0';

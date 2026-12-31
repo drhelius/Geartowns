@@ -743,7 +743,7 @@ static void draw_checkerboard(const ImVec2& position, const ImVec2& size, int wi
 
 static void draw_sprite_context_menu(int index)
 {
-    if (ImGui::BeginPopupContextItem())
+    if (ImGui::BeginPopupContextItem("##sprite_menu"))
     {
         if (ImGui::Selectable("Save Sprite As..."))
             gui_file_dialog_save_sprite(index);

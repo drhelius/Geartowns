@@ -1145,6 +1145,11 @@ json McpServer::BuildToolList()
                     {"type", "string"},
                     {"enum", json::array({"layer0", "layer1", "256"})},
                     {"description", "custom 16 color data: default layer0."}
+                }},
+                {"checkerboard", {
+                    {"type", "boolean"},
+                    {"description", "sprite pages: draw a checkerboard behind transparent pixels instead of exporting "
+                        "alpha. Default false."}
                 }}
             }},
             {"required", json::array({"buffer"})}
@@ -1190,6 +1195,11 @@ json McpServer::BuildToolList()
                     {"type", "string"},
                     {"enum", json::array({"image", "info"})},
                     {"description", "Default image."}
+                }},
+                {"checkerboard", {
+                    {"type", "boolean"},
+                    {"description", "image: draw a checkerboard behind transparent pixels instead of exporting alpha. "
+                        "Default false."}
                 }}
             }},
             {"required", json::array({"index"})}
@@ -2993,7 +3003,8 @@ json McpServer::ExecuteCommand(const std::string& toolName, const json& argument
         if (!arguments.contains("index") || !arguments["index"].is_number_integer())
             return {{"error", "index must be an integer 0-1023"}};
 
-        return m_debugAdapter.GetSprite(arguments["index"].get<int>(), arguments.value("format", "image"));
+        return m_debugAdapter.GetSprite(arguments["index"].get<int>(), arguments.value("format", "image"),
+            arguments.value("checkerboard", false));
     }
     // Audio hardware
     else if (normalizedTool == "get_ym3438_status")

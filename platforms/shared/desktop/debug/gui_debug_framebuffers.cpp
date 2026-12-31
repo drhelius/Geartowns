@@ -59,6 +59,7 @@ static u32 buffer_offset(const Emu_Debug_Buffer_Info& info, bool custom, int x, 
 static void draw_sprite_header(void);
 static void draw_sprite_details(int index);
 static void draw_sprite_position(int index);
+static void draw_checkerboard(const ImVec2& position, const ImVec2& size, int width, int height, const ImVec4& tint);
 static void draw_sprite_context_menu(int index);
 static void goto_region(int region, u32 offset);
 static bool sprite_passes_filter(const Emu_Debug_Sprite& sprite);
@@ -154,6 +155,8 @@ void gui_debug_window_sprites(void)
             float size = 16.0f / EMU_DEBUG_SPRITE_ATLAS_SIZE;
             ImVec4 tint = item.drawn && !item.hide ? ImVec4(1.0f, 1.0f, 1.0f, 1.0f) : ImVec4(0.4f, 0.4f, 0.4f, 1.0f);
 
+            draw_checkerboard(position, ImVec2(cell, cell), 16, 16, tint);
+
             ImGui::PushID(i);
             ImGui::ImageWithBg((ImTextureID)(intptr_t)ogl_renderer_emu_debug_sprite_atlas, ImVec2(cell, cell), ImVec2(u, v),
                 ImVec2(u + size, v + size), ImVec4(0, 0, 0, 0), tint);
@@ -216,7 +219,7 @@ void gui_debug_window_sprites(void)
 bool gui_debug_save_sprite(const char* file_path, int index)
 {
     unsigned char* png = NULL;
-    int size = emu_get_sprite_png(index, 1, &png);
+    int size = emu_get_sprite_png(index, 1, config_debug.sprite_png_checkerboard, &png);
 
     if (size <= 0 || !IsValidPointer(png))
         return false;
@@ -421,6 +424,9 @@ static void draw_buffer_image(const Emu_Debug_Buffer_Info& info, bool custom)
     ImVec2 position = ImGui::GetCursorScreenPos();
     ImVec2 size((float)info.width * zoom, (float)info.height * zoom);
 
+    if (config_debug.framebuffer_tab == 2)
+        draw_checkerboard(position, size, info.width, info.height, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+
     ImGui::Image((ImTextureID)(intptr_t)ogl_renderer_emu_debug_framebuffer, size, ImVec2(0, 0),
         ImVec2((float)info.width / EMU_DEBUG_FRAMEBUFFER_WIDTH, (float)info.height / EMU_DEBUG_FRAMEBUFFER_HEIGHT));
 
@@ -472,9 +478,16 @@ static void draw_buffer_image(const Emu_Debug_Buffer_Info& info, bool custom)
         }
 
         ImGui::TextColored(violet, "COLOR"); ImGui::SameLine();
-        ImGui::ColorButton("##pixel", pixel, ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop,
-            ImVec2(swatch, swatch)); ImGui::SameLine();
-        ImGui::TextColored(white, "#%02X%02X%02X", color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF);
+
+        if ((color >> 24) == 0)
+            ImGui::TextColored(gray, "TRANSPARENT");
+        else
+        {
+            ImGui::ColorButton("##pixel", pixel, ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop,
+                ImVec2(swatch, swatch)); ImGui::SameLine();
+            ImGui::TextColored(white, "#%02X%02X%02X", color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF);
+        }
+
         ImGui::EndTooltip();
 
         if (ImGui::IsMouseClicked(0))
@@ -688,6 +701,7 @@ static void draw_sprite_details(int index)
     float v = (float)((index >> 5) * 16) / EMU_DEBUG_SPRITE_ATLAS_SIZE;
     float size = 16.0f / EMU_DEBUG_SPRITE_ATLAS_SIZE;
     ImGui::NewLine();
+    draw_checkerboard(ImGui::GetCursorScreenPos(), ImVec2(128, 128), 16, 16, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
     ImGui::Image((ImTextureID)(intptr_t)ogl_renderer_emu_debug_sprite_atlas, ImVec2(128, 128), ImVec2(u, v),
         ImVec2(u + size, v + size));
 }
@@ -695,6 +709,8 @@ static void draw_sprite_details(int index)
 static void draw_sprite_position(int index)
 {
     ImVec2 position = ImGui::GetCursorScreenPos();
+    draw_checkerboard(position, ImVec2(256, 256), EMU_DEBUG_SPRITE_PAGE_SIZE, EMU_DEBUG_SPRITE_PAGE_SIZE,
+        ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
     ImGui::Image((ImTextureID)(intptr_t)ogl_renderer_emu_debug_sprite_page, ImVec2(256, 256));
 
     if (index < 0)
@@ -713,6 +729,18 @@ static void draw_sprite_position(int index)
         2.0f, ImDrawFlags_StrokeCenterBiased);
 }
 
+static void draw_checkerboard(const ImVec2& position, const ImVec2& size, int width, int height, const ImVec4& tint)
+{
+    ImVec2 end(position.x + size.x, position.y + size.y);
+
+    if (!ImGui::IsRectVisible(position, end))
+        return;
+
+    float period = EMU_DEBUG_CHECKER_SIZE * 2.0f;
+    ImGui::GetWindowDrawList()->AddImage((ImTextureID)(intptr_t)ogl_renderer_emu_debug_checkerboard, position, end,
+        ImVec2(0, 0), ImVec2((float)width / period, (float)height / period), ImGui::GetColorU32(tint));
+}
+
 static void draw_sprite_context_menu(int index)
 {
     if (ImGui::BeginPopupContextItem())
@@ -722,6 +750,9 @@ static void draw_sprite_context_menu(int index)
 
         if (ImGui::Selectable("Save All Sprites To Folder..."))
             gui_file_dialog_save_all_sprites();
+
+        ImGui::Separator();
+        ImGui::Checkbox("Include Checkerboard in PNG", &config_debug.sprite_png_checkerboard);
 
         ImGui::EndPopup();
     }

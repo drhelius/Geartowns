@@ -3003,7 +3003,7 @@ json DebugAdapter::GetFrameBuffer(const std::string& buffer, const json& argumen
         return {{"error", "The layer is off"}, {"format", k_mcp_layer_formats[info.format]}};
 
     unsigned char* png = NULL;
-    int size = emu_get_debug_buffer_png(index, &request, &png);
+    int size = emu_get_debug_buffer_png(index, &request, arguments.value("checkerboard", false), &png);
 
     if (size <= 0 || !png)
         return {{"error", "Failed to encode the buffer"}};
@@ -3113,7 +3113,7 @@ json DebugAdapter::ListSprites(int start, int count, const std::string& filter)
     return result;
 }
 
-json DebugAdapter::GetSprite(int index, const std::string& format)
+json DebugAdapter::GetSprite(int index, const std::string& format, bool checkerboard)
 {
     if (index < 0 || index >= (int)k_sprite_entries)
         return {{"error", "index must be 0-1023"}};
@@ -3129,7 +3129,7 @@ json DebugAdapter::GetSprite(int index, const std::string& format)
     }
 
     unsigned char* png = NULL;
-    int size = emu_get_sprite_png(index, 8, &png);
+    int size = emu_get_sprite_png(index, 8, checkerboard, &png);
 
     if (size <= 0 || !png)
         return {{"error", "Failed to encode the sprite"}};

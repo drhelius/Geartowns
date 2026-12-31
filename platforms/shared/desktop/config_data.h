@@ -413,6 +413,7 @@ struct config_Debug
     int framebuffer_zoom;
     bool framebuffer_show_window;
     int framebuffer_sprite_page;
+    bool sprite_png_checkerboard;
     int framebuffer_custom_offset;
     int framebuffer_custom_format;
     int framebuffer_custom_width;

@@ -111,6 +111,10 @@ struct Emu_Debug_Sprite
     bool visible;
 };
 
+#define EMU_DEBUG_CHECKER_SIZE 4
+#define EMU_DEBUG_CHECKER_LIGHT 0x90
+#define EMU_DEBUG_CHECKER_DARK 0x60
+
 enum Directory_Location
 {
     Directory_Location_Default = 0,
@@ -264,8 +268,9 @@ EXTERN void emu_debug_decode_buffer(int buffer, const Emu_Debug_Buffer_Request* 
     Emu_Debug_Buffer_Info& info);
 EXTERN void emu_debug_get_sprite(int index, Emu_Debug_Sprite& sprite);
 EXTERN void emu_debug_decode_sprite(int index, u8* output, int stride);
-EXTERN int emu_get_debug_buffer_png(int buffer, const Emu_Debug_Buffer_Request* request, unsigned char** out_buffer);
-EXTERN int emu_get_sprite_png(int index, int scale, unsigned char** out_buffer);
+EXTERN int emu_get_debug_buffer_png(int buffer, const Emu_Debug_Buffer_Request* request, bool checkerboard,
+    unsigned char** out_buffer);
+EXTERN int emu_get_sprite_png(int index, int scale, bool checkerboard, unsigned char** out_buffer);
 
 EXTERN void emu_set_pad_type(GT_Controllers controller, GT_Controller_Type type);
 EXTERN GT_Controller_Type emu_get_pad_type(GT_Controllers controller);

@@ -265,7 +265,7 @@ public:
     json GetPalettes(const std::string& palette);
     json GetFrameBuffer(const std::string& buffer, const json& arguments);
     json ListSprites(int start, int count, const std::string& filter);
-    json GetSprite(int index, const std::string& format);
+    json GetSprite(int index, const std::string& format, bool checkerboard);
 
     // Audio hardware
     json GetYM3438Status(int channel);

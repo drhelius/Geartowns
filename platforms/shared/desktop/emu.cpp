@@ -139,7 +139,7 @@ static void destroy_debug(void);
 static void debug_decode(int buffer, const Emu_Debug_Buffer_Request* request, u8* output, int stride, Emu_Debug_Buffer_Info& info);
 static u32 debug_rgba(u32 red, u32 green, u32 blue);
 static u32 debug_direct_color(u16 value);
-static u32 debug_checker(int x, int y);
+static void debug_draw_checkerboard(u32* pixels, int width, int height, int stride);
 static u32 debug_single_to_canonical(u32 offset);
 static int debug_layer_format(const Video::Video_State* state, int layer);
 static u64 debug_video_key(void);
@@ -1810,10 +1810,7 @@ void emu_debug_decode_sprite(int index, u8* output, int stride)
     int shift_y = sprite.half_y ? 1 : 0;
 
     for (int y = 0; y < 16; y++)
-    {
-        for (int x = 0; x < 16; x++)
-            pixels[y * stride + x] = debug_checker(x, y);
-    }
+        memset(pixels + y * stride, 0, 16 * sizeof(u32));
 
     for (int py = 0; py < 16; py++)
     {
@@ -1841,7 +1838,8 @@ void emu_debug_decode_sprite(int index, u8* output, int stride)
     }
 }
 
-int emu_get_debug_buffer_png(int buffer, const Emu_Debug_Buffer_Request* request, unsigned char** out_buffer)
+int emu_get_debug_buffer_png(int buffer, const Emu_Debug_Buffer_Request* request, bool checkerboard,
+    unsigned char** out_buffer)
 {
     *out_buffer = NULL;
     u8* pixels = new (std::nothrow) u8[EMU_DEBUG_FRAMEBUFFER_WIDTH * EMU_DEBUG_FRAMEBUFFER_HEIGHT * 4];
@@ -1851,6 +1849,10 @@ int emu_get_debug_buffer_png(int buffer, const Emu_Debug_Buffer_Request* request
 
     Emu_Debug_Buffer_Info info;
     emu_debug_decode_buffer(buffer, request, pixels, info);
+
+    if (checkerboard)
+        debug_draw_checkerboard((u32*)pixels, info.width, info.height, EMU_DEBUG_FRAMEBUFFER_WIDTH);
+
     int size = 0;
 
     if (info.width > 0 && info.height > 0)
@@ -1860,7 +1862,7 @@ int emu_get_debug_buffer_png(int buffer, const Emu_Debug_Buffer_Request* request
     return size;
 }
 
-int emu_get_sprite_png(int index, int scale, unsigned char** out_buffer)
+int emu_get_sprite_png(int index, int scale, bool checkerboard, unsigned char** out_buffer)
 {
     u32 sprite[16 * 16];
     scale = CLAMP(scale, 1, 16);
@@ -1872,6 +1874,9 @@ int emu_get_sprite_png(int index, int scale, unsigned char** out_buffer)
         return 0;
 
     emu_debug_decode_sprite(index, (u8*)sprite, 16);
+
+    if (checkerboard)
+        debug_draw_checkerboard(sprite, 16, 16, 16);
 
     for (int y = 0; y < size; y++)
     {
@@ -2746,9 +2751,19 @@ static u32 debug_direct_color(u16 value)
     return debug_rgba((red << 3) | (red >> 2), (green << 3) | (green >> 2), (blue << 3) | (blue >> 2));
 }
 
-static u32 debug_checker(int x, int y)
+static void debug_draw_checkerboard(u32* pixels, int width, int height, int stride)
 {
-    return ((x >> 2) + (y >> 2)) & 1 ? debug_rgba(0x60, 0x60, 0x60) : debug_rgba(0x90, 0x90, 0x90);
+    u32 light = debug_rgba(EMU_DEBUG_CHECKER_LIGHT, EMU_DEBUG_CHECKER_LIGHT, EMU_DEBUG_CHECKER_LIGHT);
+    u32 dark = debug_rgba(EMU_DEBUG_CHECKER_DARK, EMU_DEBUG_CHECKER_DARK, EMU_DEBUG_CHECKER_DARK);
+
+    for (int y = 0; y < height; y++)
+    {
+        for (int x = 0; x < width; x++)
+        {
+            if ((pixels[y * stride + x] >> 24) == 0)
+                pixels[y * stride + x] = ((x / EMU_DEBUG_CHECKER_SIZE) + (y / EMU_DEBUG_CHECKER_SIZE)) & 1 ? dark : light;
+        }
+    }
 }
 
 static u32 debug_single_to_canonical(u32 offset)
@@ -2903,7 +2918,7 @@ static void debug_decode(int buffer, const Emu_Debug_Buffer_Request* request, u8
                 u32 next = info.single_page ? debug_single_to_canonical((offset + 1) & (info.page_size - 1)) :
                     info.page_base + ((offset + 1) & (info.page_size - 1));
                 u16 value = (u16)(vram[canonical] | (vram[next] << 8));
-                line[x] = sprites && (value & 0x8000) != 0 ? debug_checker(x, y) : debug_direct_color(value);
+                line[x] = sprites && (value & 0x8000) != 0 ? 0 : debug_direct_color(value);
             }
         }
     }

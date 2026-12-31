@@ -67,6 +67,7 @@ static inline void process(config_Operation operation)
     CONFIG_INT_RANGE("Debug", "FramebufferZoom", config_debug.framebuffer_zoom, 0, 0, 2);
     CONFIG_BOOL("Debug", "FramebufferShowWindow", config_debug.framebuffer_show_window, true);
     CONFIG_INT_RANGE("Debug", "FramebufferSpritePage", config_debug.framebuffer_sprite_page, 0, 0, 1);
+    CONFIG_BOOL("Debug", "SpritePNGCheckerboard", config_debug.sprite_png_checkerboard, false);
     CONFIG_INT_RANGE("Debug", "FramebufferCustomOffset", config_debug.framebuffer_custom_offset, 0, 0, 0xFFFFF);
     CONFIG_INT_RANGE("Debug", "FramebufferCustomFormat", config_debug.framebuffer_custom_format, 0, 0, 3);
     CONFIG_INT_RANGE("Debug", "FramebufferCustomWidth", config_debug.framebuffer_custom_width, 512, 1, 1024);

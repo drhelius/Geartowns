@@ -361,8 +361,7 @@ public:
         if (emu_key_mapper_is_open() && (m_input_macro.active || m_controller_macro.active || m_mouse_macro.active ||
             (m_step_frames.active && !emu_is_debug_idle())))
         {
-            if (emu_debug_command == Debug_Command_StepFrame)
-                emu_debug_break();
+            cancel_step_frames();
 
             if (m_input_macro.active)
                 finish_input_macro_error(k_mcp_key_mapper_error);
@@ -763,6 +762,12 @@ private:
         m_response_queue.Push(response);
     }
 
+    void cancel_step_frames()
+    {
+        if (emu_debug_command == Debug_Command_StepFrame)
+            emu_debug_break();
+    }
+
     const char* continue_macro_wait(u64 breakpoint_stops, bool restore_pause, u64 frames)
     {
         if (emu_is_debug_idle())
@@ -779,7 +784,10 @@ private:
         else if (restore_pause && emu_is_paused())
             emu_resume();
         else if (emu_is_paused())
+        {
+            cancel_step_frames();
             return "interrupted by a pause";
+        }
 
         return NULL;
     }
@@ -1497,7 +1505,10 @@ private:
         else if (m_mouse_macro.restore_pause && emu_is_paused())
             emu_resume();
         else if (emu_is_paused())
+        {
+            cancel_step_frames();
             finish_mouse_macro_error("Mouse interrupted by a pause");
+        }
     }
 
     void step_mouse_macro()
@@ -2013,6 +2024,7 @@ private:
         }
         else if (emu_is_paused())
         {
+            cancel_step_frames();
             response = new DebugResponse();
             response->result = {{"error", "Frames interrupted by a pause"}};
         }

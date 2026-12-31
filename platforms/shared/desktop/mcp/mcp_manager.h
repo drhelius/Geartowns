@@ -2013,6 +2013,11 @@ private:
             response = new DebugResponse();
             response->result = {{"error", "Frames interrupted by a reset, state load or rewind"}};
         }
+        else if (!config_debug.debug)
+        {
+            response = new DebugResponse();
+            response->result = {{"error", "Frames interrupted by turning off the debugger"}};
+        }
         else if (emu_is_debug_idle())
         {
             response = new DebugResponse();

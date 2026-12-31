@@ -2348,7 +2348,6 @@ static bool unload_media(void)
         return false;
 
     gui_debug_trace_logger_reset("media_change");
-    emu_debug_command = Debug_Command_None;
     reset_buffers();
     emu_audio_reset();
     geartowns->EjectMedia();

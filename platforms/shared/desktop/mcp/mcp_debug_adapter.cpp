@@ -162,6 +162,26 @@ void DebugAdapter::Resume()
         emu_resume();
 }
 
+json DebugAdapter::PauseEmulation(const json& paused)
+{
+    if (emu_is_empty())
+        return {{"error", "Emulator is powered off"}};
+
+    bool resume = paused.is_boolean() && !paused.get<bool>();
+
+    if (resume)
+        emu_resume();
+    else if (paused.is_boolean())
+        emu_pause();
+
+    json result = {{"paused", emu_is_debug_idle() || emu_is_paused()}};
+
+    if (resume && emu_is_debug_idle())
+        result["note"] = "Stopped in the debugger, use debug_continue";
+
+    return result;
+}
+
 void DebugAdapter::StepInto()
 {
     config_debug.debug = true;

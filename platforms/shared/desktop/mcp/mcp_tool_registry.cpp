@@ -240,7 +240,8 @@ static const McpToolCategory kMcpToolCategories[] =
 static const char* const kMcpExecutionTools[] =
 {
     "debug_pause", "debug_continue", "debug_step_into", "debug_step_over", "debug_step_out",
-    "debug_step_frame", "debug_run_to_cursor", "debug_reset", "debug_get_status", "toggle_fast_forward"
+    "debug_step_frame", "debug_run_to_cursor", "debug_reset", "debug_get_status", "pause_emulation",
+    "toggle_fast_forward"
 };
 
 static const char* const kMcpBreakpointTools[] =

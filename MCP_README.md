@@ -394,6 +394,7 @@ Results report the `linear` address, and `logical` and `physical` addresses wher
 ### Execution Control
 - `debug_pause` - Pause emulation
 - `debug_continue` - Resume emulation; started at an address with an enabled execute breakpoint, it leaves it first, as do the step and frame tools. Without the debugger it resumes a paused game and leaves the debugger off
+- `pause_emulation` - Pause or resume the game without the debugger with `paused`; omit it to query. It answers `paused`. A stopped debugger stays stopped: resuming then adds a `note` pointing to `debug_continue`
 - `debug_step_into` - Step one instruction, entering calls and interrupts. A `REP` string instruction runs all its elements and a `HLT` waits until an IRQ wakes the CPU
 - `debug_step_over` - Step over subroutine calls, `INT n` handlers and IRQs that come in during the step
 - `debug_step_out` - Run until the current subroutine or interrupt handler returns; with an empty call stack it steps one instruction and adds a `note`. These answer at once with `pending`: poll `debug_get_status`, and `debug_pause` stops a step that doesn't end

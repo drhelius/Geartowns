@@ -1501,6 +1501,18 @@ void emu_debug_enable(void)
         emu_debug_break();
 }
 
+void emu_debug_cancel_step(void)
+{
+    emu_debug_step_frames_pending = 0;
+    emu_debug_step_start = false;
+
+    if (IsValidPointer(geartowns))
+        geartowns->GetI386()->ClearRunToBreakpoint();
+
+    if (emu_debug_command != Debug_Command_Continue)
+        emu_debug_command = Debug_Command_None;
+}
+
 void emu_debug_override_start(bool paused)
 {
     debug_start_override = true;

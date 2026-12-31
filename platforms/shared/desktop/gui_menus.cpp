@@ -3127,7 +3127,11 @@ static void menu_debug(void)
     {
         gui_in_use = true;
 
-        ImGui::MenuItem("Enable", "", &config_debug.debug);
+        if (ImGui::MenuItem("Enable", "", &config_debug.debug))
+        {
+            if (!config_debug.debug)
+                emu_debug_cancel_step();
+        }
 
         ImGui::Separator();
 

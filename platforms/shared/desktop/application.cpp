@@ -30,6 +30,7 @@
 #include "debug/gui_debug.h"
 #include "ogl_renderer.h"
 #include "emu.h"
+#include "emu_serial.h"
 #include "emu_floppy.h"
 #include "emu_game.h"
 #include "emu_hard_disk.h"
@@ -80,6 +81,7 @@ static bool paused_by_focus_loss = false;
 static bool window_settings_pending = false;
 static bool window_resizable = true;
 static bool load_ffwd_active = false;
+static bool ffwd_held = false;
 static Uint64 mouse_last_motion_time = 0;
 static const Uint64 mouse_hide_timeout_ms = 1500;
 static SDL_DisplayID current_display_id = 0;
@@ -99,6 +101,7 @@ static void handle_title(void);
 static void handle_single_instance(void);
 static void run_emulator(void);
 static void update_load_ffwd(void);
+static void update_ffwd_held(void);
 static void apply_window_settings(void);
 static void save_window_size(void);
 static void insert_floppy_argument(const ApplicationParams& params, int drive);
@@ -863,7 +866,7 @@ static void sdl_events_app(const SDL_Event* event)
             events_release_keyboard();
             events_release_mouse();
 
-            if (config_emulator.pause_when_inactive && !emu_mcp_is_running())
+            if (config_emulator.pause_when_inactive && !emu_mcp_is_running() && !emu_serial_is_active())
             {
                 paused_by_focus_loss = !emu_is_paused();
                 emu_pause();
@@ -934,7 +937,7 @@ static void run_emulator(void)
         events_emu();
 
     config_emulator.paused = emu_is_paused();
-    emu_audio_sync = config_audio.sync && !emu_is_load_ffwd();
+    emu_audio_sync = (config_audio.sync || ffwd_held) && !emu_is_load_ffwd();
     emu_audio_rate_control = display_is_vsync_pacing();
     emu_audio_ratio = display_get_audio_ratio();
     emu_update();
@@ -947,6 +950,7 @@ static void run_emulator(void)
 
     events_reset_input();
     update_load_ffwd();
+    update_ffwd_held();
 
     display_update_vsync_state();
 }
@@ -967,6 +971,27 @@ static void update_load_ffwd(void)
         display_disable_vsync();
     else
         display_use_vsync_if_enabled();
+}
+
+static void update_ffwd_held(void)
+{
+    bool held = config_emulator.ffwd && !emu_is_ffwd();
+
+    if (held == ffwd_held)
+        return;
+
+    ffwd_held = held;
+
+    if (!config_emulator.ffwd)
+        return;
+
+    if (held)
+    {
+        display_use_vsync_if_enabled();
+        emu_audio_reset();
+    }
+    else
+        display_disable_vsync();
 }
 
 static void apply_window_settings(void)

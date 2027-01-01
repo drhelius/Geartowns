@@ -58,6 +58,9 @@
 #include "../emu_hard_disk.h"
 #include "../emu_memory_card.h"
 #include "../emu_midi.h"
+#include "../emu_serial.h"
+#include "../serial_queue.h"
+#include "system/serial_port.h"
 #include "../midi_queue.h"
 #include "../rewind.h"
 #include "../debug/gui_debug_cdrom.h"
@@ -3422,6 +3425,86 @@ json DebugAdapter::GetPCM16Status()
         }},
         {"volume_db", volume},
         {"registers", registers}
+    };
+}
+
+json DebugAdapter::GetSerialStatus()
+{
+    static const char* const k_parities[] = { "none", "odd", "even", "mark", "space" };
+    SerialPort* port = m_core->GetSerialPort();
+    SerialPort::SerialPort_State* state = port->GetState();
+    I8251* uart = port->GetUART();
+    I8251::I8251_State* chip = uart->GetState();
+    SerialCable::SerialCable_Format format = port->GetFormat();
+    bool programmed = chip->step == I8251::I8251_STEP_COMMAND;
+    const char* clock = (state->control & k_serial_port_external_tx) != 0 ? "external" :
+        (uart->GetCharacterClocks() == 0 ? "stopped" : "internal");
+    u8 status = uart->ReadStatus();
+    u8 inputs = port->GetInputs();
+    u8 outputs = port->GetOutputs();
+    u8 causes = port->GetCauses();
+    u8 fifo = port->GetFIFOStatus();
+    Serial_Queue_Status queue;
+    char status_text[160];
+    json host;
+    emu_serial_get_status_text(status_text, sizeof(status_text));
+
+    if (emu_serial_get_device()[0] != 0)
+        host = {{"device", emu_serial_get_device()}, {"state", status_text}};
+
+    if (emu_serial_get_status(&queue))
+    {
+        host["sent"] = queue.sent;
+        host["received"] = queue.received;
+        host["output_waiting"] = queue.output_waiting;
+        host["input_waiting"] = queue.input_waiting;
+        host["output_dropped"] = queue.output_dropped;
+        host["input_dropped"] = queue.input_dropped;
+        host["format_refused"] = queue.format_refused;
+        host["break"] = queue.break_active;
+        host["lines"] = {{"dtr", (queue.outputs & k_serial_cable_dtr) != 0},
+            {"rts", (queue.outputs & k_serial_cable_rts) != 0}, {"cts", (queue.inputs & k_serial_cable_cts) != 0},
+            {"dsr", (queue.inputs & k_serial_cable_dsr) != 0}, {"ri", (queue.inputs & k_serial_cable_ri) != 0},
+            {"dcd", (queue.inputs & k_serial_cable_dcd) != 0}};
+
+        if (queue.applied.baud != 0)
+            host["applied"] = {{"baud", queue.applied.baud}, {"data_bits", queue.applied.data_bits},
+                {"parity", k_parities[queue.applied.parity % 5]}, {"stop_bits", queue.applied.stop_half_bits / 2.0}};
+    }
+
+    return {
+        {"base", "0A00"},
+        {"irq", k_serial_port_irq},
+        {"irq_line", state->irq},
+        {"attached", port->GetCable()->IsAttached() ? "host device" : "none"},
+        {"clock", clock},
+        {"baud", format.baud != 0 ? json(format.baud) : json()},
+        {"mode", hex_text(chip->mode, 2)},
+        {"command", hex_text(chip->command, 2)},
+        {"status", hex_text(status, 2)},
+        {"interrupt_control", hex_text(state->control, 2)},
+        {"interrupt_causes", hex_text(causes, 2)},
+        {"frame", {{"programmed", programmed}, {"synchronous", uart->IsSynchronous()}, {"data_bits", format.data_bits},
+            {"parity", k_parities[format.parity]}, {"stop_bits", format.stop_half_bits / 2.0}}},
+        {"command_bits", {{"transmit", (chip->command & k_i8251_command_transmit) != 0},
+            {"receive", (chip->command & k_i8251_command_receive) != 0},
+            {"break", (chip->command & k_i8251_command_break) != 0}}},
+        {"status_bits", {{"tx_ready", (status & k_i8251_status_tx_ready) != 0},
+            {"rx_ready", (status & k_i8251_status_rx_ready) != 0}, {"tx_empty", (status & k_i8251_status_tx_empty) != 0},
+            {"parity_error", (status & k_i8251_status_parity) != 0}, {"overrun", (status & k_i8251_status_overrun) != 0},
+            {"framing_error", (status & k_i8251_status_framing) != 0}, {"dsr", (status & k_i8251_status_dsr) != 0}}},
+        {"modem_lines", {{"dtr", (outputs & k_serial_cable_dtr) != 0}, {"rts", (outputs & k_serial_cable_rts) != 0},
+            {"cts", (inputs & k_serial_port_input_cts) != 0}, {"dsr", (inputs & k_serial_port_input_dsr) != 0},
+            {"cd", (inputs & k_serial_port_input_cd) != 0}, {"ci", (inputs & k_serial_port_input_ci) != 0}}},
+        {"interrupt_enable", {{"tx_ready", (state->control & k_serial_port_enable_tx) != 0},
+            {"rx_ready", (state->control & k_serial_port_enable_rx) != 0},
+            {"sync_detect", (state->control & k_serial_port_enable_sync) != 0},
+            {"cts", (state->control & k_serial_port_enable_cts) != 0},
+            {"ci", (state->control & k_serial_port_enable_ci) != 0}}},
+        {"fifo", {{"present", port->HasFIFO()}, {"enabled", chip->fifo}, {"status", port->HasFIFO() ?
+            json(hex_text(fifo, 2)) : json()}, {"rx_count", chip->rx_count}, {"tx_count", chip->tx_count},
+            {"shift_register_full", chip->shift_full}}},
+        {"host_device", host}
     };
 }
 

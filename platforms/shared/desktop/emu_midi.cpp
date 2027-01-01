@@ -98,7 +98,7 @@ void emu_midi_begin_frame(void)
     emu_midi_stopped = false;
     emu_midi_rewinding = false;
 
-    bool quiet = config_emulator.ffwd || emu_is_load_ffwd() || (emu_host_audio_enabled && !config_audio.enable);
+    bool quiet = emu_is_ffwd() || (emu_host_audio_enabled && !config_audio.enable);
     MidiOut::MidiOut_Capture_Change change = midi->UpdateCapture(open || builtin, quiet, builtin);
 
     if (change == MidiOut::MIDI_OUT_CAPTURE_SILENCE)

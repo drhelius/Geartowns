@@ -112,7 +112,7 @@ void display_frame_throttle(void)
             min = runtime.frame_time;
         }
 
-        if (config_emulator.ffwd)
+        if (config_emulator.ffwd && emu_is_ffwd())
         {
             switch (config_emulator.ffwd_speed)
             {

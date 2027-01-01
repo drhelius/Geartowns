@@ -117,6 +117,10 @@ static const McpTraceFilter k_mcp_trace_filters[] =
     { "scsi.status", TRACE_SCSI, TRACE_SCSI_EVENT_STATUS },
     { "scsi.data", TRACE_SCSI, TRACE_SCSI_EVENT_DATA },
     { "scsi.errors", TRACE_SCSI, TRACE_SCSI_EVENT_ERRORS },
+    { "serial.writes", TRACE_SERIAL, TRACE_SERIAL_EVENT_WRITES },
+    { "serial.data", TRACE_SERIAL, TRACE_SERIAL_EVENT_DATA },
+    { "serial.control", TRACE_SERIAL, TRACE_SERIAL_EVENT_CONTROL },
+    { "serial.reads", TRACE_SERIAL, TRACE_SERIAL_EVENT_READS },
     { "keyboard.keys", TRACE_KEYBOARD, TRACE_KEYBOARD_EVENT_KEYS },
     { "keyboard.reads", TRACE_KEYBOARD, TRACE_KEYBOARD_EVENT_READS },
     { "keyboard.commands", TRACE_KEYBOARD, TRACE_KEYBOARD_EVENT_COMMANDS },
@@ -255,6 +259,7 @@ public:
     json GetRTCStatus();
     json GetSystemStatus();
     json GetKeyboardStatus();
+    json GetSerialStatus();
 
     // Video hardware
     json GetCRTCStatus();

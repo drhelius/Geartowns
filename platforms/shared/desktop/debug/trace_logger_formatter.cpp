@@ -55,6 +55,7 @@ static void format_mixer(const GT_Trace_Entry& entry, char* buffer, size_t size)
 static void format_cdrom(const GT_Trace_Entry& entry, char* buffer, size_t size);
 static void format_fdc(const GT_Trace_Entry& entry, char* buffer, size_t size);
 static void format_scsi(const GT_Trace_Entry& entry, char* buffer, size_t size);
+static void format_serial(const GT_Trace_Entry& entry, char* buffer, size_t size);
 static void format_keyboard(const GT_Trace_Entry& entry, char* buffer, size_t size);
 static void format_input(const GT_Trace_Entry& entry, char* buffer, size_t size);
 static void format_system(const GT_Trace_Entry& entry, char* buffer, size_t size);
@@ -173,6 +174,9 @@ void trace_logger_format_entry(const GT_Trace_Entry& entry,
             break;
         case TRACE_SCSI:
             format_scsi(entry, buffer, buffer_size);
+            break;
+        case TRACE_SERIAL:
+            format_serial(entry, buffer, buffer_size);
             break;
         case TRACE_KEYBOARD:
             format_keyboard(entry, buffer, buffer_size);
@@ -1474,6 +1478,71 @@ static void format_scsi(const GT_Trace_Entry& entry, char* buffer, size_t size)
                 size_t length = strlen(buffer);
                 snprintf(buffer + length, size - length, " %08X", entry.scsi.lba);
             }
+            break;
+    }
+}
+
+static const char* serial_register_name(u16 port)
+{
+    switch (port)
+    {
+        case 0x0A00: return "DATA";
+        case 0x0A02: return "COMMAND";
+        case 0x0A08: return "IRQ CONTROL";
+        case 0x0A0A: return "MODEM CONTROL";
+        case 0x0A0C: return "FIFO MODE";
+        case 0x0A0E: return "FIFO CLEAR";
+        default: return "UNKNOWN";
+    }
+}
+
+static char serial_character(u8 value)
+{
+    return (value >= 0x20) && (value < 0x7F) ? (char)value : '.';
+}
+
+static void format_serial(const GT_Trace_Entry& entry, char* buffer, size_t size)
+{
+    static const char* const k_stop_bits[4] = { "?", "1", "1.5", "2" };
+    u8 value = entry.serial.value;
+    u8 mode = entry.serial.mode;
+    char status[48];
+
+    snprintf(status, sizeof(status), "STATUS:$%02X%s%s%s", entry.serial.status,
+        (entry.serial.status & 0x10) != 0 ? " OVERRUN" : "", (entry.serial.status & 0x08) != 0 ? " PARITY" : "",
+        (entry.serial.status & 0x20) != 0 ? " FRAMING" : "");
+
+    switch (entry.event)
+    {
+        case TRACE_SERIAL_WRITE:
+            format_event(buffer, size, "SERIAL", "WRITE", "$%04X %s <- $%02X", entry.serial.port,
+                serial_register_name(entry.serial.port), value);
+            break;
+        case TRACE_SERIAL_CONFIG:
+            if ((mode & 0x03) == 0)
+                format_event(buffer, size, "SERIAL", "CONFIG", "Synchronous  MODE:$%02X  CONTROL:$%02X", mode,
+                    entry.serial.control);
+            else
+                format_event(buffer, size, "SERIAL", "CONFIG", "%u baud %d%c%s  FIFO %s  MODE:$%02X  CONTROL:$%02X",
+                    entry.serial.baud, 5 + ((mode >> 2) & 0x03), (mode & 0x10) == 0 ? 'N' : ((mode & 0x20) != 0 ? 'E' : 'O'),
+                    k_stop_bits[mode >> 6], entry.serial.fifo != 0 ? "on" : "off", mode, entry.serial.control);
+            break;
+        case TRACE_SERIAL_RECEIVE:
+            format_event(buffer, size, "SERIAL", "RECEIVE", "<- $%02X '%c'  %s", value, serial_character(value), status);
+            break;
+        case TRACE_SERIAL_READ:
+            format_event(buffer, size, "SERIAL", "READ", "DATA -> $%02X '%c'  %s", value, serial_character(value), status);
+            break;
+        case TRACE_SERIAL_TRANSMIT:
+            format_event(buffer, size, "SERIAL", "TRANSMIT", "-> $%02X '%c'", value, serial_character(value));
+            break;
+        case TRACE_SERIAL_MODEM:
+            format_event(buffer, size, "SERIAL", "MODEM", "DTR:%u RTS:%u  INPUTS:$%X", value & 0x01, (value >> 1) & 0x01,
+                entry.serial.inputs);
+            break;
+        default:
+            format_event(buffer, size, "SERIAL", "IRQ", "IRQ 2 %s  CAUSES:$%X  CONTROL:$%02X", value != 0 ? "ON " : "OFF",
+                entry.serial.causes, entry.serial.control);
             break;
     }
 }

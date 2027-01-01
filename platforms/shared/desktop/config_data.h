@@ -68,6 +68,13 @@ enum config_FloppyChanges
     config_FloppyChanges_Count = 3
 };
 
+enum config_SerialLines
+{
+    config_SerialLines_Device = 0,
+    config_SerialLines_Ready = 1,
+    config_SerialLines_Count = 2
+};
+
 struct config_Emulator
 {
     bool maximized;
@@ -143,6 +150,12 @@ struct config_FileDialogs
     std::string screenshots;
     std::string recordings;
     std::string debug;
+};
+
+struct config_Serial
+{
+    std::string device;
+    int lines;
 };
 
 struct config_Machine
@@ -361,6 +374,7 @@ struct config_Debug
     bool trace_cdrom;
     bool trace_fdc;
     bool trace_scsi;
+    bool trace_serial;
     bool trace_keyboard;
     bool trace_input;
     bool trace_system;
@@ -379,6 +393,7 @@ struct config_Debug
     int trace_cdrom_events;
     int trace_fdc_events;
     int trace_scsi_events;
+    int trace_serial_events;
     int trace_keyboard_events;
     int trace_input_events;
     int trace_system_events;
@@ -434,6 +449,7 @@ struct config_Debug
     bool show_floppy_drives;
     bool show_scsi;
     bool show_scsi_disks;
+    bool show_serial_port;
     bool show_disk_viewer;
     int disk_viewer_drive;
     int disk_viewer_cylinder;
@@ -460,6 +476,7 @@ EXTERN config_Emulator config_emulator;
 EXTERN config_FileDialogs config_file_dialogs;
 EXTERN config_Drives config_drives;
 EXTERN config_Machine config_machine;
+EXTERN config_Serial config_serial;
 EXTERN config_Video config_video;
 EXTERN config_Audio config_audio;
 EXTERN config_Rewind config_rewind;

@@ -26,6 +26,7 @@
 #include "config.h"
 #include "display.h"
 #include "emu.h"
+#include "emu_serial.h"
 #include "emu_game.h"
 #include "ogl_renderer.h"
 #include "events.h"
@@ -58,6 +59,7 @@ void gui_action_load_defaults(void)
 
     config_load_defaults();
     emu_game_clear_session();
+    emu_serial_set_device(config_serial.device.c_str());
     gui_apply_settings();
 
     emu_resume();
@@ -155,7 +157,9 @@ void gui_action_ffwd(void)
 
     if (config_emulator.ffwd)
     {
-        display_disable_vsync();
+        if (emu_is_ffwd())
+            display_disable_vsync();
+
         gui_notify(gui_NotificationInfo, ICON_MD_FAST_FORWARD, "Fast forward on", NULL, "ffwd", gui_NotificationDurationShort);
     }
     else

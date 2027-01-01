@@ -24,6 +24,7 @@
 #endif
 #include "geartowns.h"
 #include "application.h"
+#include "emu_serial.h"
 #include "application_headless.h"
 #include "config.h"
 #include "console_utils.h"
@@ -125,6 +126,15 @@ int main(int argc, char* argv[])
             {
                 if (!(app_params.memory_card_file = option_value(argc, argv, &i)))
                     return -1;
+            }
+            else if (strcmp(argv[i], "--serial") == 0)
+            {
+                const char* device = option_value(argc, argv, &i);
+
+                if (!device)
+                    return -1;
+
+                emu_serial_set_command_line(device);
             }
             else if (strcmp(argv[i], "--load-state") == 0)
             {
@@ -324,7 +334,7 @@ int main(int argc, char* argv[])
 static bool option_has_value(const char* option)
 {
     static const char* const k_options[] = { "--mcp-http-port", "--mcp-http-address", "--cd", "--fd1", "--fd2",
-        "--card", "--load-state", "--boot-device" };
+        "--card", "--load-state", "--boot-device", "--serial" };
 
     for (size_t i = 0; i < sizeof(k_options) / sizeof(k_options[0]); i++)
     {
@@ -447,6 +457,8 @@ static void print_usage(const char* program)
     print_wrapped("      --midi-card CARD", "auto, none, fitted");
     print_wrapped("      --boot-device DEVICE", "auto, cdrom, floppy1, floppy2, hard_disk0, up to hard_disk4, "
         "memory_card");
+    printf("\nSerial port (for this run only):\n");
+    print_wrapped("      --serial DEVICE", "Connects the serial port to a serial device of this computer");
     printf("\nOptions:\n");
     print_wrapped("  -f, --fullscreen", "Start in fullscreen mode");
     print_wrapped("  -w, --windowed", "Start in windowed mode with menu visible");

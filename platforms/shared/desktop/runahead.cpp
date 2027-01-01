@@ -23,6 +23,8 @@
 #include "geartowns.h"
 #include "drive/floppy_disk.h"
 #include "rewind.h"
+#include "system/scheduler.h"
+#include "system/serial_port.h"
 #include "gui_notifications.h"
 
 #define RUNAHEAD_IMPORT
@@ -156,6 +158,7 @@ void runahead_run(int frames, u8* frame_buffer, s16* sample_buffer, int* sample_
     MidiOut* midi = core->GetAudio()->GetMidiOut();
     MidiOut::MidiOut_Capture capture = midi->GetCapture();
     midi->SetCapture(MidiOut::MIDI_OUT_CAPTURE_OFF);
+    core->GetSerialPort()->BeginSpeculation();
 
     for (int i = 0; i < frames; i++)
     {
@@ -178,6 +181,7 @@ void runahead_run(int frames, u8* frame_buffer, s16* sample_buffer, int* sample_
     if (!core->IsPoweredOn())
     {
         midi->SetCapture(capture);
+        core->GetSerialPort()->EndSpeculation(core->GetScheduler()->GetClocks());
         return;
     }
 
@@ -199,6 +203,7 @@ void runahead_run(int frames, u8* frame_buffer, s16* sample_buffer, int* sample_
     }
 
     midi->SetCapture(capture);
+    core->GetSerialPort()->EndSpeculation(core->GetScheduler()->GetClocks());
 }
 
 static double get_elapsed_time(Uint64 start)

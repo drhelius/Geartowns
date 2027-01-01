@@ -221,7 +221,7 @@ static const McpToolCategory kMcpToolCategories[] =
     {"cpu", "Intel 80386 registers, flags, mode, segments, descriptor tables and page tables, and writing registers."},
     {"disassembly", "Disassembly, the call stack and disassembler bookmarks."},
     {"symbols", "Add, remove, load, list and look up user symbols and automatic labels."},
-    {"hardware_system", "The 8259A PICs, the 8253 timers, the uPD71071 DMA, the MSM58321 clock, system control and the keyboard interface."},
+    {"hardware_system", "The 8259A PICs, the 8253 timers, the uPD71071 DMA, the MSM58321 clock, system control, the keyboard interface and the serial port."},
     {"hardware_video", "The CRTC and the high-resolution CRTC, the output controller, palettes, VRAM layers and the sprite engine, writing CRTC registers, and layers and sprites as PNG."},
     {"hardware_audio", "The YM3438 FM chip and its registers, the RF5C68 PCM chip, the 16-bit PCM of the later models, MIDI, electronic volumes and sound interrupts, and muting sources or channels."},
     {"hardware_cdrom", "The CD-ROM controller, the disc TOC and CD audio, and reading disc sectors."},
@@ -273,7 +273,7 @@ static const char* const kMcpSymbolTools[] =
 static const char* const kMcpSystemTools[] =
 {
     "get_pic_status", "get_pit_status", "get_dma_status", "get_rtc_status", "get_system_status",
-    "get_keyboard_status"
+    "get_keyboard_status", "get_serial_status"
 };
 
 static const char* const kMcpVideoTools[] =

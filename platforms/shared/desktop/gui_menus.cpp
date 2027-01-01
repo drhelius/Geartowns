@@ -39,6 +39,8 @@
 #include "emu.h"
 #include "emu_game.h"
 #include "emu_midi.h"
+#include "emu_serial.h"
+#include "serial_device.h"
 #include "emu_synth.h"
 #include "midi_port.h"
 #include "ogl_renderer.h"
@@ -74,6 +76,9 @@ static std::vector<MidiPortInfo> midi_ports;
 static bool midi_ports_pending = false;
 static const GuiColor& midi_playing_color = green;
 static const GuiColor& midi_stopped_color = red;
+static char serial_path_text[512] = "";
+static const GuiColor& serial_connected_color = green;
+static const GuiColor& serial_stopped_color = red;
 static bool choose_screenshots_path = false;
 static bool choose_video_recordings_path = false;
 #if defined(GT_ENABLE_PHYSICAL_CDROM)
@@ -102,6 +107,10 @@ static void menu_machine_midi_card(const GT_Machine_Profile& profile);
 static void menu_machine_prefetch(const GT_Machine_Profile& profile);
 static const char* get_machine_fpu_text(const GT_Machine_Profile& profile);
 static void menu_machine_hardware(const GT_Machine_Config& config);
+static void menu_machine_serial_port(void);
+static void menu_machine_serial_device(void);
+static void menu_machine_serial_path(void);
+static void menu_machine_serial_lines(void);
 static void get_machine_hardware(const GT_Machine_Config& config, char* text, size_t text_size);
 static void add_machine_line(char* text, size_t text_size, const char* format, ...);
 static void menu_boot_device(void);
@@ -1025,9 +1034,11 @@ static void menu_machine(void)
 
     gui_game_forget_item();
 
-#if !defined(GT_DISABLE_DYNAREC)
-
     ImGui::Separator();
+
+    menu_machine_serial_port();
+
+#if !defined(GT_DISABLE_DYNAREC)
 
     if (ImGui::MenuItem("CPU Dynarec", "", &config_emulator.dynarec))
         emu_set_dynarec(config_emulator.dynarec);
@@ -1513,6 +1524,162 @@ static void menu_machine_hardware(const GT_Machine_Config& config)
 
     ImGui::InputTextMultiline("##hardware", hardware, sizeof(hardware),
         ImVec2(size.x + (padding.x * 2.0f), size.y + (padding.y * 2.0f)), ImGuiInputTextFlags_ReadOnly);
+
+    ImGui::EndMenu();
+}
+
+static void menu_machine_serial_port(void)
+{
+    if (!ImGui::BeginMenu("Serial Port"))
+        return;
+
+    if (ImGui::IsWindowAppearing())
+        snprintf(serial_path_text, sizeof(serial_path_text), "%s", emu_serial_get_device());
+
+    menu_machine_serial_device();
+    menu_machine_serial_path();
+    menu_machine_serial_lines();
+    ImGui::Separator();
+
+    bool waiting = emu_serial_is_waiting();
+    bool edited = strcmp(serial_path_text, emu_serial_get_device()) != 0;
+
+    if (ImGui::MenuItem("Connect", NULL, false, (!waiting || edited) && (serial_path_text[0] != 0)))
+    {
+        if (edited)
+            emu_serial_set_device(serial_path_text);
+        else
+            emu_serial_connect();
+    }
+
+    if (ImGui::MenuItem("Disconnect", NULL, false, waiting))
+        emu_serial_disconnect();
+
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Frees the device for other programs. It stays selected.");
+
+    ImGui::Separator();
+
+    char status[160];
+    emu_serial_get_status_text(status, sizeof(status));
+    ImGui::TextColored(emu_serial_is_attached() ? serial_connected_color : serial_stopped_color, "%s", status);
+
+    ImGui::EndMenu();
+}
+
+static void menu_machine_serial_device(void)
+{
+    static std::vector<SerialDeviceInfo> devices;
+
+    if (!ImGui::BeginMenu("Host Device"))
+        return;
+
+    if (ImGui::IsWindowAppearing())
+        SerialDevice::ListDevices(devices);
+
+    std::string current = emu_serial_get_device();
+    const char* preview = current.empty() ? "None" : current.c_str();
+    int selected = -1;
+
+    for (int i = 0; i < (int)devices.size(); i++)
+    {
+        if (devices[i].path == current)
+        {
+            selected = i;
+            preview = devices[i].name.c_str();
+        }
+    }
+
+    float text_width = MAX(ImGui::CalcTextSize("None").x, ImGui::CalcTextSize(preview).x);
+
+    for (int i = 0; i < (int)devices.size(); i++)
+        text_width = MAX(text_width, ImGui::CalcTextSize(devices[i].name.c_str()).x);
+
+    ImGui::PushItemWidth(gui_get_combo_width(text_width));
+
+    if (ImGui::BeginCombo("##serial_device", preview))
+    {
+        if (ImGui::Selectable("None", current.empty()))
+        {
+            emu_serial_set_device("");
+            serial_path_text[0] = 0;
+        }
+
+        for (int i = 0; i < (int)devices.size(); i++)
+        {
+            ImGui::PushID(i);
+
+            if (ImGui::Selectable(devices[i].name.c_str(), i == selected))
+            {
+                emu_serial_set_device(devices[i].path.c_str());
+                snprintf(serial_path_text, sizeof(serial_path_text), "%s", devices[i].path.c_str());
+            }
+
+            ImGui::PopID();
+        }
+
+        if (!current.empty() && (selected < 0))
+            ImGui::Selectable(preview, true, ImGuiSelectableFlags_Disabled);
+
+        ImGui::EndCombo();
+    }
+    else if (ImGui::IsItemHovered())
+    {
+        ImGui::BeginTooltip();
+        ImGui::Text("A serial port or USB serial adapter of this computer.");
+        ImGui::Text("Applies immediately, to all games.");
+        ImGui::Text("Some boards restart when their port is opened.");
+        ImGui::EndTooltip();
+    }
+
+    ImGui::PopItemWidth();
+    ImGui::EndMenu();
+}
+
+static void menu_machine_serial_path(void)
+{
+    if (!ImGui::BeginMenu("Device Path"))
+        return;
+
+#if defined(_WIN32)
+    const char* hint = "COM3";
+#else
+    const char* hint = "/dev/...";
+#endif
+
+    ImGui::PushItemWidth(350);
+    ImGui::InputTextWithHint("##serial_path", hint, serial_path_text, sizeof(serial_path_text),
+        ImGuiInputTextFlags_AutoSelectAll);
+    ImGui::PopItemWidth();
+
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::BeginTooltip();
+        ImGui::Text("For a device that isn't in the list.");
+        ImGui::Text("Choose Connect to open it.");
+        ImGui::EndTooltip();
+    }
+
+    ImGui::EndMenu();
+}
+
+static void menu_machine_serial_lines(void)
+{
+    if (!ImGui::BeginMenu("Handshake Lines"))
+        return;
+
+    const char* lines = "From Device\0Always Ready\0\0";
+    ImGui::PushItemWidth(gui_get_combo_width(ImGui::CalcTextSize("Always Ready").x));
+    ImGui::Combo("##serial_lines", &config_serial.lines, lines);
+    ImGui::PopItemWidth();
+
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::BeginTooltip();
+        ImGui::Text("From Device: programs see its CTS, DSR, RI and DCD.");
+        ImGui::Text("Always Ready: for cables with only the data wires.");
+        ImGui::EndTooltip();
+    }
 
     ImGui::EndMenu();
 }
@@ -3318,6 +3485,7 @@ static void menu_debug(void)
             ImGui::MenuItem("Show DMA", "", &config_debug.show_dma);
             ImGui::MenuItem("Show RTC", "", &config_debug.show_rtc);
             ImGui::MenuItem("Show System Control", "", &config_debug.show_system_control);
+            ImGui::MenuItem("Show Serial Port", "", &config_debug.show_serial_port);
             ImGui::EndMenu();
         }
 

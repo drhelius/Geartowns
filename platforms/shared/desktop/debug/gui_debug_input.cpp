@@ -24,6 +24,7 @@
 #include "geartowns.h"
 #include "input/input.h"
 #include "input/keyboard.h"
+#include "system/serial_port.h"
 #include "../config.h"
 #include "../emu.h"
 #include "../gui.h"
@@ -33,6 +34,7 @@
 
 static void draw_game_port(Input* input, int port);
 static void draw_button(const char* name, u16 mask, u16 buttons, u16 present);
+static void draw_flag(const char* name, bool on);
 
 void gui_debug_window_keyboard(void)
 {
@@ -189,6 +191,130 @@ void gui_debug_window_game_ports(void)
 
     ImGui::End();
     ImGui::PopStyleVar();
+}
+
+void gui_debug_window_serial_port(void)
+{
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
+    ImGui::SetNextWindowPos(ImVec2(260, 199), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(262, 270), ImGuiCond_FirstUseEver);
+    ImGui::Begin("Serial Port", &config_debug.show_serial_port);
+
+    ImGui::PushFont(gui_default_font);
+
+    static const char* const k_stop_bits[4] = { "?", "1", "1.5", "2" };
+    SerialPort* port = emu_get_core()->GetSerialPort();
+    SerialPort::SerialPort_State* state = port->GetState();
+    I8251* uart = port->GetUART();
+    I8251::I8251_State* chip = uart->GetState();
+    ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX;
+    float character = ImGui::CalcTextSize("0").x;
+    float space = ImGui::CalcTextSize(" ").x;
+    bool cable = port->GetCable()->IsAttached();
+    u8 status = uart->ReadStatus();
+    u8 causes = port->GetCauses();
+    u8 inputs = port->GetInputs();
+    u32 baud = port->GetFormat().baud;
+
+    ImGui::TextColored(cyan, "RS-232C (0A00-0A0E) IRQ %d", k_serial_port_irq); ImGui::Separator();
+
+    if (ImGui::BeginTable("##serial_port", 2, flags))
+    {
+        ImGui::TableSetupColumn(NULL, ImGuiTableColumnFlags_WidthFixed, character * 8);
+        ImGui::TableSetupColumn(NULL, ImGuiTableColumnFlags_WidthFixed, character * 31);
+
+        ImGui::TableNextRow();
+        gui_debug_grid_label("DEVICE");
+        ImGui::TextColored(cable ? orange : gray, "%s", cable ? "HOST DEVICE" : "NOTHING ATTACHED");
+
+        ImGui::TableNextRow();
+        gui_debug_grid_label("LINE");
+
+        if ((state->control & k_serial_port_external_tx) != 0)
+            ImGui::TextColored(white, "EXTERNAL CLOCK");
+        else if (chip->step != I8251::I8251_STEP_COMMAND)
+            ImGui::TextColored(gray, "WAITING FOR THE MODE");
+        else if (uart->IsSynchronous())
+            ImGui::TextColored(white, "SYNCHRONOUS");
+        else if (baud == 0)
+            ImGui::TextColored(gray, "NO CLOCK");
+        else
+            ImGui::TextColored(white, "%u bps %d%c%s", baud, 5 + ((chip->mode >> 2) & 0x03),
+                (chip->mode & 0x10) == 0 ? 'N' : ((chip->mode & 0x20) != 0 ? 'E' : 'O'), k_stop_bits[chip->mode >> 6]);
+
+        ImGui::TableNextRow();
+        gui_debug_grid_label("MODE");
+        ImGui::TextColored(white, "$%02X", chip->mode);
+
+        ImGui::TableNextRow();
+        gui_debug_grid_label("COMMAND");
+        ImGui::TextColored(white, "$%02X", chip->command); ImGui::SameLine(0.0f, space);
+        draw_flag("TXEN", (chip->command & k_i8251_command_transmit) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("RXE", (chip->command & k_i8251_command_receive) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("DTR", (port->GetOutputs() & k_serial_cable_dtr) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("RTS", (port->GetOutputs() & k_serial_cable_rts) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("BRK", (chip->command & k_i8251_command_break) != 0);
+
+        ImGui::TableNextRow();
+        gui_debug_grid_label("STATUS");
+        ImGui::TextColored(white, "$%02X", status); ImGui::SameLine(0.0f, space);
+        draw_flag("TXRDY", (status & k_i8251_status_tx_ready) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("RXRDY", (status & k_i8251_status_rx_ready) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("TXE", (status & k_i8251_status_tx_empty) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("OE", (status & k_i8251_status_overrun) != 0);
+
+        ImGui::TableNextRow();
+        gui_debug_grid_label("LINES");
+        ImGui::TextColored(white, "$%02X", port->Peek(0x0A04)); ImGui::SameLine(0.0f, space);
+        draw_flag("CTS", (inputs & k_serial_port_input_cts) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("DSR", (inputs & k_serial_port_input_dsr) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("CD", (inputs & k_serial_port_input_cd) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("CI", (inputs & k_serial_port_input_ci) != 0);
+
+        ImGui::TableNextRow();
+        gui_debug_grid_label("IRQ MASK");
+        ImGui::TextColored(white, "$%02X", state->control); ImGui::SameLine(0.0f, space);
+        draw_flag("TX", (state->control & k_serial_port_enable_tx) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("RX", (state->control & k_serial_port_enable_rx) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("SYN", (state->control & k_serial_port_enable_sync) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("CTS", (state->control & k_serial_port_enable_cts) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("CI", (state->control & k_serial_port_enable_ci) != 0);
+
+        ImGui::TableNextRow();
+        gui_debug_grid_label("CAUSES");
+        ImGui::TextColored(white, "$%02X", port->Peek(0x0A06)); ImGui::SameLine(0.0f, space);
+        draw_flag("DATA", (causes & k_serial_port_cause_uart) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("CTS", (causes & k_serial_port_cause_cts) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("CI", (causes & k_serial_port_cause_ci) != 0); ImGui::SameLine(0.0f, space);
+        draw_flag("IRQ", state->irq);
+
+        ImGui::TableNextRow();
+        gui_debug_grid_label("FIFO");
+
+        if (port->HasFIFO())
+        {
+            ImGui::TextColored(white, "$%02X", port->GetFIFOStatus()); ImGui::SameLine(0.0f, space);
+            draw_flag(chip->fifo ? "ON" : "OFF", chip->fifo); ImGui::SameLine(0.0f, space);
+        }
+        else
+        {
+            ImGui::TextColored(gray, "NONE"); ImGui::SameLine(0.0f, space);
+        }
+
+        ImGui::TextColored(gray, "RX %d TX %d", chip->rx_count, chip->tx_count + (chip->shift_full ? 1 : 0));
+
+        ImGui::EndTable();
+    }
+
+    ImGui::PopFont();
+
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
+static void draw_flag(const char* name, bool on)
+{
+    ImGui::TextColored(on ? green : gray, "%s", name);
 }
 
 static void draw_game_port(Input* input, int port)

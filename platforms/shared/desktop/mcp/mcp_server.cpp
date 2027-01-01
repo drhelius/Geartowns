@@ -1054,6 +1054,10 @@ json McpServer::BuildToolList()
         "typematic events and key codes) and held keys. The queue holds 32 bytes; with nothing reading 0600h it "
         "fills and new key presses are lost.", k_mcp_tool_read, empty_schema()));
 
+    tools.push_back(make_tool("get_serial_status", "Get Serial Status",
+        "Read the RS-232C port (0A00-0A0E, IRQ 2): the host device attached, baud, the 8251's registers with their "
+        "bits decoded, modem lines, interrupt enables and causes, and FIFOs.", k_mcp_tool_read, empty_schema()));
+
     // Video tools
     tools.push_back(make_tool("get_crtc_status", "Get CRTC Status",
         "Read the CRTC: dot clock, timing, interlace, beam position, VSYNC IRQ, and each layer's format, "
@@ -2958,6 +2962,10 @@ json McpServer::ExecuteCommand(const std::string& toolName, const json& argument
     {
         return m_debugAdapter.GetKeyboardStatus();
     }
+    else if (normalizedTool == "get_serial_status")
+    {
+        return m_debugAdapter.GetSerialStatus();
+    }
     // Video hardware
     else if (normalizedTool == "get_crtc_status")
     {
@@ -3238,6 +3246,7 @@ json McpServer::ExecuteCommand(const std::string& toolName, const json& argument
         event_filters[TRACE_CDROM] = TRACE_CDROM_EVENT_ALL;
         event_filters[TRACE_FDC] = TRACE_FDC_EVENT_ALL;
         event_filters[TRACE_SCSI] = TRACE_SCSI_EVENT_DEFAULT;
+        event_filters[TRACE_SERIAL] = TRACE_SERIAL_EVENT_DEFAULT;
         event_filters[TRACE_KEYBOARD] = TRACE_KEYBOARD_EVENT_ALL;
         event_filters[TRACE_INPUT] = TRACE_INPUT_EVENT_DEFAULT;
         event_filters[TRACE_SYSTEM] = TRACE_SYSTEM_EVENT_DEFAULT;

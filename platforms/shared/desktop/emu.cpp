@@ -37,6 +37,7 @@
 #include "emu_hard_disk.h"
 #include "emu_memory_card.h"
 #include "emu_midi.h"
+#include "emu_serial.h"
 #include "emu_synth.h"
 #include "events.h"
 #include "gui_notifications.h"
@@ -190,6 +191,8 @@ bool emu_init(bool host_audio)
     emu_floppy_init();
 
     emu_host_audio_enabled = host_audio;
+    emu_serial_init();
+
     if (emu_host_audio_enabled)
     {
         sound_queue_init();
@@ -216,6 +219,7 @@ bool emu_init(bool host_audio)
     {
         runahead_destroy();
         rewind_destroy();
+        emu_serial_destroy();
         emu_midi_destroy();
         sound_queue_destroy();
         SafeDelete(geartowns);
@@ -279,6 +283,7 @@ void emu_destroy(bool discard_changes)
     runahead_destroy();
     rewind_destroy();
     SafeDelete(mcp_manager);
+    emu_serial_destroy();
     emu_midi_destroy();
     sound_queue_destroy();
     SafeDelete(geartowns);
@@ -302,6 +307,7 @@ void emu_update(void)
         return;
 
     input_macro_update(Input_Macro_Owner_GUI);
+    emu_serial_update();
 
 #if defined(GT_ENABLE_PHYSICAL_CDROM)
     if (geartowns->GetMedia()->HasPhysicalCdRomError())
@@ -386,6 +392,7 @@ void emu_update(void)
 
             emu_midi_begin_frame();
             rewind_commit_seek();
+            emu_serial_begin_frame();
 
             GT_Run_Result result = geartowns->RunToFrame(emu_frame_buffer, audio_buffer, &sample_count, &debug_run);
             frame_executed = result != GT_RUN_NOT_READY;
@@ -424,6 +431,7 @@ void emu_update(void)
     {
         emu_midi_begin_frame();
         rewind_commit_seek();
+        emu_serial_begin_frame();
 
         GT_Run_Result result = GT_RUN_NOT_READY;
         int runahead = geartowns->GetFirmware()->IsReady() ? runahead_get_frames() : 0;
@@ -446,6 +454,8 @@ void emu_update(void)
 
     if (frame_executed)
     {
+        emu_serial_end_frame();
+
         if (frame_completed)
         {
             emu_frame_counter++;
@@ -995,12 +1005,12 @@ void emu_update_load_ffwd(GT_Run_Result result)
 
 bool emu_is_load_ffwd(void)
 {
-    return load_ffwd && !config_debug.debug && !rewind_is_active() && !emu_is_paused();
+    return load_ffwd && !config_debug.debug && !rewind_is_active() && !emu_is_paused() && !emu_serial_is_busy();
 }
 
 bool emu_is_ffwd(void)
 {
-    return config_emulator.ffwd || emu_is_load_ffwd();
+    return (config_emulator.ffwd && !emu_serial_is_busy()) || emu_is_load_ffwd();
 }
 
 // The debugger only steps the interpreter while a breakpoint, a trace, the profiler or a step needs it

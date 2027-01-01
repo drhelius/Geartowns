@@ -21,8 +21,11 @@
 
 I8251::I8251()
 {
-    m_clock_divisor = 1;
-    Reset();
+    m_clock_period = 1;
+    m_clock_ticks = 1;
+    m_transmit_clock = true;
+    m_inputs = k_i8251_input_cts;
+    memset(&m_state, 0, sizeof(m_state));
 }
 
 I8251::~I8251()
@@ -31,40 +34,114 @@ I8251::~I8251()
 
 void I8251::Init(u32 clock_divisor)
 {
-    m_clock_divisor = clock_divisor;
+    m_clock_period = clock_divisor;
+    m_clock_ticks = 1;
+    m_transmit_clock = true;
+    m_state.fifo = false;
     Reset();
 }
 
 void I8251::Reset()
 {
-    m_state.step = I8251_STEP_MODE;
-    m_state.mode = 0;
-    m_state.command = 0;
-    m_state.holding = 0;
-    m_state.holding_full = false;
-    m_state.shift = 0;
-    m_state.shift_full = false;
-    m_state.shift_clocks = 0;
+    bool fifo = m_state.fifo;
+    memset(&m_state, 0, sizeof(m_state));
+    m_state.fifo = fifo;
 }
 
-// Nothing is wired to the receiver or to DSR
+// The bit clock is given as machine clocks every so many ticks, and no clocks at all stop it
+void I8251::SetClock(u32 period, u32 ticks, bool transmit, u64 clocks)
+{
+    m_clock_period = period;
+    m_clock_ticks = ticks;
+    m_transmit_clock = transmit && (period > 0);
+    LoadShift(clocks);
+}
+
+// A character already waiting when CTS goes off still leaves after the current one
+void I8251::SetInputs(u8 inputs, u64 clocks)
+{
+    u8 changed = m_inputs ^ inputs;
+    m_inputs = inputs;
+
+    if ((changed & k_i8251_input_cts) == 0)
+        return;
+
+    bool clear = (inputs & k_i8251_input_cts) != 0;
+    m_state.tx_released = !clear && m_state.shift_full && (m_state.tx_count > 0) ? 1 : 0;
+    LoadShift(clocks);
+}
+
+void I8251::SetFIFO(bool enabled)
+{
+    m_state.fifo = enabled;
+}
+
+void I8251::ClearTransmitFIFO()
+{
+    m_state.tx_count = 0;
+    m_state.tx_committed = 0;
+    m_state.tx_released = 0;
+}
+
+void I8251::ClearReceiveFIFO()
+{
+    m_state.rx_count = 0;
+}
+
+// A disabled transmitter reads empty even with a character waiting, which is how the system finds the port
 u8 I8251::ReadStatus() const
 {
-    u8 status = 0;
+    bool waiting = (m_state.tx_count > 0) && (((m_state.command & k_i8251_command_transmit) != 0) ||
+        (m_state.tx_committed > 0));
+    u8 status = m_state.errors;
 
-    if (!m_state.holding_full)
+    if ((m_inputs & k_i8251_input_dsr) != 0)
+        status |= k_i8251_status_dsr;
+
+    if (!IsTransmitFull())
         status |= k_i8251_status_tx_ready;
 
-    if (!m_state.holding_full && !m_state.shift_full)
+    if (IsReceiveReady())
+        status |= k_i8251_status_rx_ready;
+
+    if (!waiting && !m_state.shift_full)
         status |= k_i8251_status_tx_empty;
 
     return status;
 }
 
+u8 I8251::ReadData()
+{
+    u8 value = PeekData();
+
+    if (m_state.rx_count > 0)
+    {
+        m_state.rx_last = value;
+        m_state.rx_head = (m_state.rx_head + 1) % I8251_FIFO_SIZE;
+        m_state.rx_count--;
+    }
+
+    return value;
+}
+
+u8 I8251::PeekData() const
+{
+    return m_state.rx_count > 0 ? m_state.rx_data[m_state.rx_head] : m_state.rx_last;
+}
+
+// Without the FIFO a write replaces the character that waits
 void I8251::WriteData(u8 value, u64 clocks)
 {
-    m_state.holding = value;
-    m_state.holding_full = true;
+    if (IsTransmitFull())
+    {
+        if (m_state.fifo)
+            return;
+
+        ClearTransmitFIFO();
+    }
+
+    m_state.tx_data[(m_state.tx_head + m_state.tx_count) % I8251_FIFO_SIZE] = value;
+    m_state.tx_count++;
     LoadShift(clocks);
 }
 
@@ -95,15 +172,19 @@ void I8251::WriteControl(u8 value, u64 clocks)
                 break;
             }
 
+            // What was written before the transmitter goes off still leaves
+            if ((value & k_i8251_command_transmit) != 0)
+                m_state.tx_committed = 0;
+            else if ((m_state.command & k_i8251_command_transmit) != 0)
+                m_state.tx_committed = m_state.tx_count;
+
+            if ((value & k_i8251_command_error_reset) != 0)
+                m_state.errors = 0;
+
             m_state.command = value;
             LoadShift(clocks);
             break;
     }
-}
-
-bool I8251::IsTransmitReady() const
-{
-    return !m_state.holding_full && ((m_state.command & k_i8251_command_transmit) != 0);
 }
 
 // Gives the character that has left the transmitter by the given clock
@@ -118,30 +199,74 @@ bool I8251::Shift(u64 clocks, u8& value)
     return true;
 }
 
+// Without the FIFO a character that nobody read is lost to the new one. A disabled receiver keeps working unseen
+bool I8251::Receive(u8 value)
+{
+    if ((m_state.step != I8251_STEP_COMMAND) || IsSynchronous())
+        return false;
+
+    if (IsReceiveFull())
+    {
+        m_state.errors |= k_i8251_status_overrun;
+
+        if (m_state.fifo)
+            return false;
+
+        ClearReceiveFIFO();
+    }
+
+    m_state.rx_data[(m_state.rx_head + m_state.rx_count) % I8251_FIFO_SIZE] = value & GetDataMask();
+    m_state.rx_count++;
+    return true;
+}
+
 void I8251::LoadShift(u64 clocks)
 {
-    if (!m_state.holding_full || m_state.shift_full || ((m_state.command & k_i8251_command_transmit) == 0))
+    if ((m_state.tx_count == 0) || m_state.shift_full || !m_transmit_clock)
         return;
 
-    m_state.shift = m_state.holding;
+    if (((m_state.command & k_i8251_command_transmit) == 0) && (m_state.tx_committed == 0))
+        return;
+
+    if (((m_inputs & k_i8251_input_cts) == 0) && (m_state.tx_released == 0))
+        return;
+
+    m_state.shift = m_state.tx_data[m_state.tx_head] & GetDataMask();
     m_state.shift_full = true;
-    m_state.holding_full = false;
     m_state.shift_clocks = clocks + GetCharacterClocks();
+    m_state.tx_head = (m_state.tx_head + 1) % I8251_FIFO_SIZE;
+    m_state.tx_count--;
+
+    if (m_state.tx_committed > 0)
+        m_state.tx_committed--;
+
+    if (m_state.tx_released > 0)
+        m_state.tx_released--;
+}
+
+u8 I8251::GetDataMask() const
+{
+    return (u8)(0xFF >> (3 - ((m_state.mode >> 2) & 0x03)));
+}
+
+u32 I8251::GetClockFactor() const
+{
+    static const u32 k_factors[4] = { 1, 1, 16, 64 };
+    return k_factors[m_state.mode & 0x03];
 }
 
 // Start, data, parity and stop bits, counted in halves for the one and a half stop bits
-u32 I8251::GetCharacterClocks() const
+u64 I8251::GetCharacterClocks() const
 {
-    static const u32 k_factors[4] = { 1, 1, 16, 64 };
     static const u32 k_stop_bits[4] = { 2, 2, 3, 4 };
 
     u32 bits = 5 + ((m_state.mode >> 2) & 0x03) + ((m_state.mode >> 4) & 0x01);
     u32 half_bits = bits * 2;
 
-    if ((m_state.mode & 0x03) != 0)
+    if (!IsSynchronous())
         half_bits += 2 + k_stop_bits[m_state.mode >> 6];
 
-    return (half_bits * k_factors[m_state.mode & 0x03] * m_clock_divisor) / 2;
+    return ((u64)half_bits * GetClockFactor() * m_clock_period) / (2 * m_clock_ticks);
 }
 
 void I8251::SaveState(std::ostream& stream)
@@ -150,10 +275,15 @@ void I8251::SaveState(std::ostream& stream)
     Serialize(serializer);
 }
 
-void I8251::LoadState(std::istream& stream)
+void I8251::LoadState(std::istream& stream, int version)
 {
     StateSerializer serializer(stream);
-    Serialize(serializer);
+
+    if (version >= GT_SAVESTATE_SERIAL_VERSION)
+        Serialize(serializer);
+    else
+        SerializeTransmitter(serializer);
+
     SanitizeState();
 }
 
@@ -162,15 +292,49 @@ void I8251::Serialize(StateSerializer& serializer)
     G_SERIALIZE(serializer, m_state.step);
     G_SERIALIZE(serializer, m_state.mode);
     G_SERIALIZE(serializer, m_state.command);
-    G_SERIALIZE(serializer, m_state.holding);
-    G_SERIALIZE(serializer, m_state.holding_full);
+    G_SERIALIZE_ARRAY(serializer, m_state.tx_data, I8251_FIFO_SIZE);
+    G_SERIALIZE(serializer, m_state.tx_head);
+    G_SERIALIZE(serializer, m_state.tx_count);
+    G_SERIALIZE(serializer, m_state.tx_committed);
+    G_SERIALIZE(serializer, m_state.tx_released);
     G_SERIALIZE(serializer, m_state.shift);
     G_SERIALIZE(serializer, m_state.shift_full);
     G_SERIALIZE(serializer, m_state.shift_clocks);
+    G_SERIALIZE_ARRAY(serializer, m_state.rx_data, I8251_FIFO_SIZE);
+    G_SERIALIZE(serializer, m_state.rx_head);
+    G_SERIALIZE(serializer, m_state.rx_count);
+    G_SERIALIZE(serializer, m_state.rx_last);
+    G_SERIALIZE(serializer, m_state.errors);
+    G_SERIALIZE(serializer, m_state.fifo);
+}
+
+// Older states only held a transmitter
+void I8251::SerializeTransmitter(StateSerializer& serializer)
+{
+    bool holding_full = false;
+    memset(&m_state, 0, sizeof(m_state));
+    G_SERIALIZE(serializer, m_state.step);
+    G_SERIALIZE(serializer, m_state.mode);
+    G_SERIALIZE(serializer, m_state.command);
+    G_SERIALIZE(serializer, m_state.tx_data[0]);
+    G_SERIALIZE(serializer, holding_full);
+    G_SERIALIZE(serializer, m_state.shift);
+    G_SERIALIZE(serializer, m_state.shift_full);
+    G_SERIALIZE(serializer, m_state.shift_clocks);
+    m_state.tx_count = holding_full ? 1 : 0;
 }
 
 void I8251::SanitizeState()
 {
     if (m_state.step > I8251_STEP_COMMAND)
         m_state.step = I8251_STEP_MODE;
+
+    u8 size = I8251_FIFO_SIZE;
+    m_state.tx_head %= I8251_FIFO_SIZE;
+    m_state.tx_count = MIN(m_state.tx_count, size);
+    m_state.tx_committed = MIN(m_state.tx_committed, m_state.tx_count);
+    m_state.tx_released = MIN(m_state.tx_released, m_state.tx_count);
+    m_state.rx_head %= I8251_FIFO_SIZE;
+    m_state.rx_count = MIN(m_state.rx_count, size);
+    m_state.errors &= k_i8251_status_parity | k_i8251_status_overrun | k_i8251_status_framing;
 }

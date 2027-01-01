@@ -31,6 +31,7 @@ class FDC;
 class FloppyDisk;
 class HardDiskImage;
 class MemoryCard;
+class SerialPort;
 class ScsiController;
 class Keyboard;
 class LoadDetector;
@@ -193,6 +194,7 @@ public:
     ScsiController* GetSCSI();
     HardDiskImage* GetHardDisk(int id);
     MemoryCard* GetMemoryCard();
+    SerialPort* GetSerialPort();
     Keyboard* GetKeyboard();
     TraceLogger* GetTraceLogger();
     Profiler* GetProfiler();
@@ -277,6 +279,7 @@ private:
     FDC* m_fdc;
     ScsiController* m_scsi;
     MemoryCard* m_memory_card;
+    SerialPort* m_serial_port;
     Keyboard* m_keyboard;
     TraceLogger* m_trace_logger;
     Profiler* m_profiler;

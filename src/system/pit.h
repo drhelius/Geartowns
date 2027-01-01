@@ -27,6 +27,7 @@
 class Audio;
 class PIC;
 class Scheduler;
+class SerialPort;
 class StateSerializer;
 class TraceLogger;
 
@@ -48,7 +49,7 @@ public:
 public:
     PIT();
     ~PIT();
-    void Init(PIC* pic, Scheduler* scheduler, Audio* audio);
+    void Init(PIC* pic, Scheduler* scheduler, Audio* audio, SerialPort* serial_port);
     void SetTraceLogger(TraceLogger* trace_logger);
     void SetFeatures(u32 features);
     bool Decodes(u16 port) const;
@@ -63,6 +64,7 @@ public:
     bool GetBuzzerOutput(u64 tick);
     I8253* GetPIT(int index);
     u64 GetTick(int channel, u64 clocks) const;
+    u32 GetSerialPeriod() const;
     PIT_State* GetState();
     void SaveState(std::ostream& stream);
     void LoadState(std::istream& stream, int version = GT_SAVESTATE_VERSION);
@@ -86,6 +88,7 @@ private:
     PIC* m_pic;
     Scheduler* m_scheduler;
     Audio* m_audio;
+    SerialPort* m_serial_port;
     TraceLogger* m_trace_logger;
     I8253 m_pit[2];
     PIT_State m_state;

@@ -155,10 +155,6 @@ bool SystemControl::Decodes(u16 port) const
             return (m_features & GT_MACHINE_FEATURE_CD_CACHE) != 0;
         case 0x04B0:
             return (m_features & GT_MACHINE_FEATURE_CD_DOUBLE_SPEED) != 0;
-        case 0x0A0C:
-        case 0x0A0D:
-        case 0x0A0E:
-            return (m_features & GT_MACHINE_FEATURE_SERIAL_FIFO) != 0;
         // The first-generation wait register, gone since the 10F brought 006Ch and 05E2h/05E6h
         case 0x05E0:
             return (m_features & GT_MACHINE_FEATURE_WAIT_1US) == 0;
@@ -253,9 +249,6 @@ u8 SystemControl::Read(u16 port, u64 clocks)
         case 0x05EC:
         case 0x05ED:
         case 0x05EE:
-        case 0x0A0C:
-        case 0x0A0D:
-        case 0x0A0E:
             return Peek(port, clocks);
         default:
             return 0xFF;
@@ -307,13 +300,6 @@ u8 SystemControl::Peek(u16 port, u64 clocks) const
         // Double speed, multisession and software eject present, no ADPCM playback
         case 0x04B0:
             return Decodes(port) ? 0x8F : 0xFF;
-        // The FIFOs never fill: nothing transmits and nothing is received
-        case 0x0A0C:
-            return Decodes(port) ? m_state.port_0a0c : 0xFF;
-        case 0x0A0D:
-            return Decodes(port) ? 0x7F : 0xFF;
-        case 0x0A0E:
-            return Decodes(port) ? 0xA4 : 0xFF;
         case 0x05EE:
             return Decodes(port) ? m_state.port_05ee : 0xFF;
         case 0x0486:
@@ -442,10 +428,6 @@ void SystemControl::Write(u16 port, u8 value)
                 NotifyBusMode();
             }
             break;
-        case 0x0A0C:
-            if (Decodes(port))
-                m_state.port_0a0c = value & 0x80;
-            break;
         case 0x05EE:
             if (Decodes(port) && m_state.port_05ee != (value & 0x01))
             {
@@ -571,7 +553,8 @@ void SystemControl::Serialize(StateSerializer& serializer, int version)
     G_SERIALIZE(serializer, m_state.port_05ee);
     G_SERIALIZE(serializer, m_state.port_04c8);
 
-    if (version >= 31)
+    // The serial port keeps its own FIFO mode since then
+    if ((version >= 31) && (version < GT_SAVESTATE_SERIAL_VERSION))
         G_SERIALIZE(serializer, m_state.port_0a0c);
     else
         m_state.port_0a0c = 0;

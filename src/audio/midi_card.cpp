@@ -300,7 +300,7 @@ void MidiCard::LoadState(std::istream& stream, int version)
     Serialize(serializer);
 
     for (int i = 0; i < MIDI_CARD_OUTPUTS; i++)
-        m_uart[i].LoadState(stream);
+        m_uart[i].LoadState(stream, version);
 
     m_timer.LoadState(stream, version);
     SanitizeState();

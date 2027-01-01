@@ -19,6 +19,7 @@
 
 #include "pit.h"
 #include "pic.h"
+#include "serial_port.h"
 #include "../audio/audio.h"
 #include "../common/state_serializer.h"
 
@@ -27,6 +28,7 @@ PIT::PIT()
     InitPointer(m_pic);
     InitPointer(m_scheduler);
     InitPointer(m_audio);
+    InitPointer(m_serial_port);
     InitPointer(m_trace_logger);
     m_state.timer_latch = 0;
     m_state.timer_enable = 0;
@@ -43,11 +45,12 @@ PIT::~PIT()
 {
 }
 
-void PIT::Init(PIC* pic, Scheduler* scheduler, Audio* audio)
+void PIT::Init(PIC* pic, Scheduler* scheduler, Audio* audio, SerialPort* serial_port)
 {
     m_pic = pic;
     m_scheduler = scheduler;
     m_audio = audio;
+    m_serial_port = serial_port;
     m_pit[0].Init();
     m_pit[1].Init();
     Reset();
@@ -206,11 +209,25 @@ void PIT::Write(u16 port, u8 value, u64 clocks)
     if (timeout && !output && m_pit[0].GetOutput(counter, tick))
         m_state.timer_latch = SET_BIT(m_state.timer_latch, counter);
 
+    if (chip * 3 + counter == k_pit_serial_channel)
+        m_serial_port->UpdateClock(clocks);
+
     if (unlikely(IsValidPointer(m_trace_logger) && m_trace_logger->IsEnabled(TRACE_TIMER)))
         TraceWrite(port, value);
 
     UpdateIRQ();
     UpdateNextEvent();
+}
+
+// The square wave's period in ticks, and zero while the channel gives no steady clock
+u32 PIT::GetSerialPeriod() const
+{
+    const I8253::I8253_Counter* counter = &m_pit[1].GetState()->counters[k_pit_serial_channel - 3];
+
+    if (!counter->counting || ((counter->mode != 2) && (counter->mode != 3)))
+        return 0;
+
+    return counter->reload_pending ? counter->pending_count : counter->count;
 }
 
 u8 PIT::ReadTimer2(u16 port)

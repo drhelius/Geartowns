@@ -21,6 +21,32 @@
 
 #include "i8251.h"
 
+INLINE bool I8251::IsTransmitFull() const
+{
+    return m_state.tx_count >= (m_state.fifo ? I8251_FIFO_SIZE : 1);
+}
+
+INLINE bool I8251::IsReceiveFull() const
+{
+    return m_state.rx_count >= (m_state.fifo ? I8251_FIFO_SIZE : 1);
+}
+
+INLINE bool I8251::IsTransmitReady() const
+{
+    return !IsTransmitFull() && ((m_state.command & k_i8251_command_transmit) != 0) &&
+        ((m_inputs & k_i8251_input_cts) != 0);
+}
+
+INLINE bool I8251::IsReceiveReady() const
+{
+    return (m_state.rx_count > 0) && ((m_state.command & k_i8251_command_receive) != 0);
+}
+
+INLINE bool I8251::IsSynchronous() const
+{
+    return (m_state.mode & 0x03) == 0;
+}
+
 INLINE u64 I8251::GetEventClocks() const
 {
     return m_state.shift_full ? m_state.shift_clocks : GT_NO_EVENT;

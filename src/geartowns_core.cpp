@@ -51,6 +51,7 @@
 #include "system/msm58321.h"
 #include "system/system_control.h"
 #include "system/scheduler.h"
+#include "system/serial_port.h"
 #include "system/machine_profiles.h"
 #include "system/upd71071.h"
 #include "system/load_detector.h"
@@ -90,6 +91,7 @@ GeartownsCore::GeartownsCore()
     InitPointer(m_fdc);
     InitPointer(m_scsi);
     InitPointer(m_memory_card);
+    InitPointer(m_serial_port);
     InitPointer(m_keyboard);
     InitPointer(m_trace_logger);
     InitPointer(m_profiler);
@@ -168,6 +170,7 @@ GeartownsCore::~GeartownsCore()
 
     SafeDelete(m_scsi);
     SafeDelete(m_memory_card);
+    SafeDelete(m_serial_port);
     SafeDelete(m_keyboard);
     SafeDelete(m_trace_logger);
     SafeDelete(m_profiler);
@@ -247,6 +250,9 @@ void GeartownsCore::Init()
     if (!IsValidPointer(m_memory_card))
         m_memory_card = new MemoryCard();
 
+    if (!IsValidPointer(m_serial_port))
+        m_serial_port = new SerialPort();
+
     if (!IsValidPointer(m_keyboard))
         m_keyboard = new Keyboard();
 
@@ -272,7 +278,8 @@ void GeartownsCore::Init()
     m_cdrom_audio->Init();
     m_pic->Init();
     m_audio->Init(m_scheduler, m_cdrom_audio, m_pic, m_pit, m_memory);
-    m_pit->Init(m_pic, m_scheduler, m_audio);
+    m_pit->Init(m_pic, m_scheduler, m_audio, m_serial_port);
+    m_serial_port->Init(m_pic, m_pit, m_scheduler);
     m_system_control->Init(m_memory);
     m_system_control->SetBusModeCallback(this, BusModeCallback);
     m_cdrom->SetReadCallback(this, BootReadCallback);
@@ -288,7 +295,7 @@ void GeartownsCore::Init()
     m_keyboard->Init(m_pic, m_scheduler);
     m_rtc->Init();
     m_io->Init(m_scheduler, m_audio, m_pic, m_pit, m_video, m_memory, m_system_control, m_cdrom, m_fdc, m_scsi,
-        m_keyboard, m_input, m_rtc, m_dma, m_memory_card);
+        m_keyboard, m_input, m_rtc, m_dma, m_memory_card, m_serial_port);
     m_i386->Init(m_memory, m_io);
     m_i386->SetDecodedPorts(m_io->GetDecodedPorts());
     m_i386->SetTimeStampSource(m_scheduler->GetCyclesPointer());
@@ -314,6 +321,7 @@ void GeartownsCore::Init()
     m_fdc->SetTraceLogger(m_trace_logger);
     m_scsi->SetTraceLogger(m_trace_logger);
     m_memory_card->SetTraceLogger(m_trace_logger);
+    m_serial_port->SetTraceLogger(m_trace_logger);
     m_keyboard->SetTraceLogger(m_trace_logger);
     m_input->SetTraceLogger(m_trace_logger);
     m_load_detector->Init(m_cdrom, m_cdrom_audio, m_audio, m_input, m_keyboard);
@@ -849,6 +857,9 @@ INLINE void GeartownsCore::DispatchEvents()
                 break;
             case SCHEDULER_EVENT_MIDI:
                 m_audio->HandleMidiEvent(clocks);
+                break;
+            case SCHEDULER_EVENT_SERIAL:
+                m_serial_port->HandleEvent(clocks);
                 break;
             default:
                 break;
@@ -1759,6 +1770,7 @@ bool GeartownsCore::SaveState(std::ostream& stream, size_t& size, bool screensho
     m_scsi->SaveState(stream);
     m_x87->SaveState(stream);
     m_memory_card->SaveState(stream);
+    m_serial_port->SaveState(stream);
 
     if (stream.fail())
     {
@@ -2028,6 +2040,11 @@ bool GeartownsCore::LoadState(std::istream& stream, GT_SaveState_Media* media)
     m_scsi->LoadState(stream, header.version);
     m_x87->LoadState(stream);
     m_memory_card->LoadState(stream, header.version);
+
+    if (header.version >= GT_SAVESTATE_SERIAL_VERSION)
+        m_serial_port->LoadState(stream);
+    else
+        m_serial_port->LoadOlderState(m_system_control->GetState()->port_0a0c != 0);
 
     if (stream.fail())
         return FailState("Failed to unserialize save state");
@@ -2409,6 +2426,9 @@ void GeartownsCore::Reset()
     if (IsValidPointer(m_memory_card))
         m_memory_card->Reset(!m_powered);
 
+    if (IsValidPointer(m_serial_port))
+        m_serial_port->Reset();
+
     if (IsValidPointer(m_keyboard))
     {
         m_keyboard->Reset();
@@ -2734,6 +2754,9 @@ void GeartownsCore::ApplyMachineConfig()
         m_memory_card->SetFeatures(profile.features);
         m_memory_card->SetWindowSize(k_machine_maps[profile.map].memory_card_size);
     }
+
+    if (IsValidPointer(m_serial_port))
+        m_serial_port->SetFeatures(profile.features);
 
     if (IsValidPointer(m_dma))
         m_dma->SetFeatures(profile.features);

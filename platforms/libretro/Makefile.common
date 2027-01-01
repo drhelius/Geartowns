@@ -108,6 +108,8 @@ SOURCES_CXX :=  $(DEPS_DIR)/bochs_fpu/bochs_fpu.cpp \
                 $(SOURCE_DIR)/system/pit.cpp \
                 $(SOURCE_DIR)/system/msm58321.cpp \
                 $(SOURCE_DIR)/system/scheduler.cpp \
+                $(SOURCE_DIR)/system/serial_cable.cpp \
+                $(SOURCE_DIR)/system/serial_port.cpp \
                 $(SOURCE_DIR)/system/system_control.cpp \
                 $(SOURCE_DIR)/system/upd71071.cpp \
                 $(SOURCE_DIR)/system/load_detector.cpp \

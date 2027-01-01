@@ -356,6 +356,8 @@
     <ClCompile Include="..\..\src\system\upd71071.cpp" />
     <ClCompile Include="..\..\src\system\system_control.cpp" />
     <ClCompile Include="..\..\src\system\scheduler.cpp" />
+    <ClCompile Include="..\..\src\system\serial_cable.cpp" />
+    <ClCompile Include="..\..\src\system\serial_port.cpp" />
     <ClCompile Include="..\..\src\system\load_detector.cpp" />
     <ClCompile Include="..\..\src\cdrom\cdrom.cpp" />
     <ClCompile Include="..\..\src\cdrom\cdrom_audio.cpp" />
@@ -614,6 +616,8 @@
     <ClInclude Include="..\..\src\system\system_control_inline.h" />
     <ClInclude Include="..\..\src\system\machine_profiles.h" />
     <ClInclude Include="..\..\src\system\scheduler.h" />
+    <ClInclude Include="..\..\src\system\serial_cable.h" />
+    <ClInclude Include="..\..\src\system\serial_port.h" />
     <ClInclude Include="..\..\src\system\scheduler_inline.h" />
     <ClInclude Include="..\..\src\system\load_detector.h" />
     <ClInclude Include="..\..\src\cdrom\cdrom.h" />

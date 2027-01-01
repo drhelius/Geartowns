@@ -30,6 +30,7 @@
 #include "geartowns.h"
 #include "input/gamepad_keys.h"
 #include "media/media_file.h"
+#include "audio/midi_card.h"
 #include "audio/midi_synth_host.h"
 #include "media/crc.h"
 #include "common/idle_flush.h"
@@ -39,6 +40,7 @@
 #include "drive/floppy_set.h"
 #include "drive/hard_disk_image.h"
 #include "drive/memory_card.h"
+#include "system/i8251.h"
 #include "system/i8253.h"
 #include "system/msm58321.h"
 #include "video/video.h"
@@ -784,11 +786,14 @@ static size_t get_state_core_size(const u8* buffer, size_t size)
 
     const size_t pcm16_size = 100;
     const size_t held_size = I8253_COUNTER_COUNT * sizeof(u16);
+    const size_t uart_size = 2 * I8251_FIFO_SIZE + 11 * sizeof(u8) + 3 * sizeof(bool) + sizeof(u64);
+    const size_t older_uart_size = 5 * sizeof(u8) + 2 * sizeof(bool) + sizeof(u64);
     static const struct
     {
         u32 version;
         size_t added;
     } layouts[] = {
+        { GT_SAVESTATE_SERIAL_VERSION, uart_size + sizeof(u8) + sizeof(bool) },
         { GT_SAVESTATE_PREFETCH_VERSION, sizeof(bool) + sizeof(u8) + 2 * sizeof(u32) + I386_PREFETCH_SIZE },
         { GT_SAVESTATE_8253_HELD_VERSION, 2 * held_size },
         { GT_SAVESTATE_MIDI_VERSION, sizeof(bool) },
@@ -831,6 +836,8 @@ static size_t get_state_core_size(const u8* buffer, size_t size)
                 return 0;
             if (layouts[i].version == GT_SAVESTATE_8253_HELD_VERSION)
                 added += held_size;
+            if (layouts[i].version == GT_SAVESTATE_SERIAL_VERSION)
+                added += MIDI_CARD_OUTPUTS * (uart_size - older_uart_size);
         }
 
         if (added > core_size)

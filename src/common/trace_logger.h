@@ -46,6 +46,7 @@ enum GT_Trace_Type : u8
     TRACE_CDROM,
     TRACE_FDC,
     TRACE_SCSI,
+    TRACE_SERIAL,
     TRACE_KEYBOARD,
     TRACE_INPUT,
     TRACE_SYSTEM,
@@ -71,6 +72,7 @@ static_assert(TRACE_TYPE_COUNT < 32, "Trace category flags exceed 32 bits");
 #define TRACE_FLAG_CDROM            (1U << TRACE_CDROM)
 #define TRACE_FLAG_FDC              (1U << TRACE_FDC)
 #define TRACE_FLAG_SCSI             (1U << TRACE_SCSI)
+#define TRACE_FLAG_SERIAL           (1U << TRACE_SERIAL)
 #define TRACE_FLAG_KEYBOARD         (1U << TRACE_KEYBOARD)
 #define TRACE_FLAG_INPUT            (1U << TRACE_INPUT)
 #define TRACE_FLAG_SYSTEM           (1U << TRACE_SYSTEM)
@@ -390,6 +392,24 @@ enum GT_Trace_FDC_Event : u8
 #define TRACE_FDC_EVENT_DRIVES   ((1U << TRACE_FDC_DRIVE_CONTROL) | (1U << TRACE_FDC_DRIVE_SELECT))
 #define TRACE_FDC_EVENT_ALL      (TRACE_FDC_EVENT_COMMANDS | TRACE_FDC_EVENT_RESULTS | TRACE_FDC_EVENT_DRIVES)
 
+enum GT_Trace_Serial_Event : u8
+{
+    TRACE_SERIAL_WRITE = 0,
+    TRACE_SERIAL_RECEIVE,
+    TRACE_SERIAL_TRANSMIT,
+    TRACE_SERIAL_MODEM,
+    TRACE_SERIAL_IRQ,
+    TRACE_SERIAL_CONFIG,
+    TRACE_SERIAL_READ
+};
+
+#define TRACE_SERIAL_EVENT_WRITES    (1U << TRACE_SERIAL_WRITE)
+#define TRACE_SERIAL_EVENT_DATA      ((1U << TRACE_SERIAL_RECEIVE) | (1U << TRACE_SERIAL_TRANSMIT))
+#define TRACE_SERIAL_EVENT_CONTROL   ((1U << TRACE_SERIAL_MODEM) | (1U << TRACE_SERIAL_IRQ) | (1U << TRACE_SERIAL_CONFIG))
+#define TRACE_SERIAL_EVENT_READS     (1U << TRACE_SERIAL_READ)
+#define TRACE_SERIAL_EVENT_DEFAULT   (TRACE_SERIAL_EVENT_DATA | TRACE_SERIAL_EVENT_CONTROL)
+#define TRACE_SERIAL_EVENT_ALL       (TRACE_SERIAL_EVENT_DEFAULT | TRACE_SERIAL_EVENT_WRITES | TRACE_SERIAL_EVENT_READS)
+
 enum GT_Trace_SCSI_Event : u8
 {
     TRACE_SCSI_CONTROL = 0,
@@ -705,6 +725,21 @@ struct GT_Trace_Entry
             u8 key;
             u8 code;
         } scsi;
+
+        struct
+        {
+            u32 baud;
+            u16 port;
+            u8 value;
+            u8 mode;
+            u8 command;
+            u8 status;
+            u8 control;
+            u8 causes;
+            u8 inputs;
+            u8 outputs;
+            u8 fifo;
+        } serial;
 
         struct
         {

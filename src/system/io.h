@@ -29,6 +29,7 @@ class ScsiController;
 class Input;
 class Keyboard;
 class MSM58321;
+class SerialPort;
 class UPD71071;
 class YM3438;
 class RF5C68;
@@ -47,7 +48,7 @@ public:
     ~IO();
     void Init(Scheduler* scheduler, Audio* audio, PIC* pic, PIT* pit, Video* video, Memory* memory,
         SystemControl* system_control, CdRom* cdrom, FDC* fdc, ScsiController* scsi, Keyboard* keyboard, Input* input,
-        MSM58321* rtc, UPD71071* dma, MemoryCard* memory_card);
+        MSM58321* rtc, UPD71071* dma, MemoryCard* memory_card, SerialPort* serial_port);
     void Reset();
     u8 Read8(u16 port, GT_Bus_Access_Context& context);
     u16 Read16(u16 port, GT_Bus_Access_Context& context);
@@ -81,6 +82,7 @@ private:
     MSM58321* m_rtc;
     UPD71071* m_dma;
     MemoryCard* m_memory_card;
+    SerialPort* m_serial_port;
     u8 m_decoded_ports[0x2000];
 };
 

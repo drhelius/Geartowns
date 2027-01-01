@@ -31,6 +31,7 @@
 #include "pic.h"
 #include "pit.h"
 #include "scheduler.h"
+#include "serial_port.h"
 #include "msm58321.h"
 #include "system_control.h"
 #include "upd71071.h"
@@ -54,6 +55,7 @@ IO::IO()
     InitPointer(m_input);
     InitPointer(m_rtc);
     InitPointer(m_dma);
+    InitPointer(m_serial_port);
     memset(m_decoded_ports, 0xFF, sizeof(m_decoded_ports));
 }
 
@@ -63,7 +65,7 @@ IO::~IO()
 
 void IO::Init(Scheduler* scheduler, Audio* audio, PIC* pic, PIT* pit, Video* video, Memory* memory,
     SystemControl* system_control, CdRom* cdrom, FDC* fdc, ScsiController* scsi, Keyboard* keyboard, Input* input,
-    MSM58321* rtc, UPD71071* dma, MemoryCard* memory_card)
+    MSM58321* rtc, UPD71071* dma, MemoryCard* memory_card, SerialPort* serial_port)
 {
     m_scheduler = scheduler;
     m_audio = audio;
@@ -82,6 +84,7 @@ void IO::Init(Scheduler* scheduler, Audio* audio, PIC* pic, PIT* pit, Video* vid
     m_rtc = rtc;
     m_dma = dma;
     m_memory_card = memory_card;
+    m_serial_port = serial_port;
     Reset();
 }
 
@@ -475,14 +478,13 @@ u8 IO::ReadPort(u16 port, GT_Bus_Access_Context& context)
             // Serial interrupt control
         case 0x0A0A:
             // Serial modem control
-            break;
         case 0x0A0C:
             // Serial FIFO mode
         case 0x0A0D:
             // Serial FIFO presence
         case 0x0A0E:
             // Serial FIFO status
-            return m_system_control->Read(port, context.clocks);
+            return m_serial_port->Read(port, context.clocks);
         case 0x0C30:
             // SCSI data
         case 0x0C32:
@@ -781,12 +783,20 @@ bool IO::Peek(u16 port, u64 clocks, u8& value) const
         case 0x0800:
         case 0x0802:
         case 0x0804:
+            break;
         case 0x0A00:
         case 0x0A02:
         case 0x0A04:
         case 0x0A06:
         case 0x0A08:
         case 0x0A0A:
+        case 0x0A0C:
+        case 0x0A0D:
+        case 0x0A0E:
+            if (!m_serial_port->Decodes(port))
+                return false;
+
+            value = m_serial_port->Peek(port);
             break;
         case 0x0C30:
         case 0x0C32:
@@ -835,9 +845,6 @@ bool IO::Peek(u16 port, u64 clocks, u8& value) const
         case 0x05EC:
         case 0x05ED:
         case 0x05EE:
-        case 0x0A0C:
-        case 0x0A0D:
-        case 0x0A0E:
             if (!m_system_control->Decodes(port))
                 return false;
 
@@ -944,6 +951,14 @@ u64 IO::GetReadStableUntil(u16 port, int width, u64 clocks) const
             // SCSI status, changes only at SCSI and DMA events
         case 0x0C34:
             // SCSI word DMA flag
+        case 0x0A02:
+            // Serial status, changes only at serial events
+        case 0x0A04:
+            // Serial modem status
+        case 0x0A06:
+            // Serial interrupt reason
+        case 0x0A0E:
+            // Serial FIFO status
             return GT_NO_EVENT;
         case 0xFDA0:
             // VSYNC and HSYNC status
@@ -1340,12 +1355,11 @@ void IO::Write8(u16 port, u8 value, GT_Bus_Access_Context& context)
             // Serial interrupt control
         case 0x0A0A:
             // Serial modem control
-            break;
         case 0x0A0C:
             // Serial FIFO mode
         case 0x0A0E:
             // Serial FIFO clear
-            m_system_control->Write(port, value);
+            m_serial_port->Write(port, value, context.clocks);
             break;
         case 0x0C30:
             // SCSI data

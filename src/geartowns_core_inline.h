@@ -177,6 +177,11 @@ INLINE MemoryCard* GeartownsCore::GetMemoryCard()
     return m_memory_card;
 }
 
+INLINE SerialPort* GeartownsCore::GetSerialPort()
+{
+    return m_serial_port;
+}
+
 INLINE Keyboard* GeartownsCore::GetKeyboard()
 {
     return m_keyboard;

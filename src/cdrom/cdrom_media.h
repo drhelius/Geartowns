@@ -42,6 +42,7 @@ public:
     void Reset();
     void Swap(CdRomMedia& other);
     bool IsReady();
+    bool IsChdParentMissing() const;
     u32 GetCRC();
     bool GetStateCRC(u32* crc) const;
     u32 GetVolumeKey();

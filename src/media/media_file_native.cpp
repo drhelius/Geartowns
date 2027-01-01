@@ -35,9 +35,15 @@ MediaFileNative::~MediaFileNative()
 bool MediaFileNative::ListDirectory(const char* path, std::vector<std::string>& folders, std::vector<std::string>& files)
 {
 #if defined(_WIN32)
-    std::wstring search = utf8_to_wstring((std::string(path) + "\\*").c_str());
+    std::string search = path;
+
+    if ((search.find_last_of("/\\") + 1) != search.length())
+        search += "\\";
+
+    search += "*";
+
     WIN32_FIND_DATAW fd;
-    HANDLE find = FindFirstFileW(search.c_str(), &fd);
+    HANDLE find = FindFirstFileW(utf8_to_wstring(search.c_str()).c_str(), &fd);
 
     if (find == INVALID_HANDLE_VALUE)
         return false;

@@ -31,12 +31,12 @@ MediaFile::~MediaFile()
 
 }
 
-MediaFile* MediaFile::OpenFile(const char* path, bool writable)
+MediaFile* MediaFile::OpenFile(const char* path, bool writable, bool frequent_access)
 {
 #if defined(__LIBRETRO__)
     if (MediaFileLibretro::HasVfsInterface())
     {
-        MediaFile* file = new MediaFileLibretro;
+        MediaFile* file = new MediaFileLibretro(frequent_access);
         if (file->Open(path, writable))
             return file;
 
@@ -46,6 +46,8 @@ MediaFile* MediaFile::OpenFile(const char* path, bool writable)
 
     if (IsCdRomUri(path))
         return NULL;
+#else
+    UNUSED(frequent_access);
 #endif
 
     MediaFile* file = new MediaFileNative;

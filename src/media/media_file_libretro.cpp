@@ -28,11 +28,12 @@
 const retro_vfs_interface* MediaFileLibretro::s_vfs_interface = NULL;
 unsigned MediaFileLibretro::s_vfs_version = 0;
 
-MediaFileLibretro::MediaFileLibretro()
+MediaFileLibretro::MediaFileLibretro(bool frequent_access)
 {
     m_path = NULL;
     m_position = 0;
     m_writable = false;
+    m_frequent_access = frequent_access;
 }
 
 MediaFileLibretro::~MediaFileLibretro()
@@ -175,7 +176,7 @@ bool MediaFileLibretro::RemoveFile(const char* path)
 
 unsigned MediaFileLibretro::GetOpenHints(const char* path)
 {
-    return ((s_vfs_version >= 4) && !IsCdRomUri(path)) ?
+    return (m_frequent_access && (s_vfs_version >= 4) && !IsCdRomUri(path)) ?
         RETRO_VFS_FILE_ACCESS_HINT_FREQUENT_ACCESS : RETRO_VFS_FILE_ACCESS_HINT_NONE;
 }
 

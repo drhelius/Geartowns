@@ -567,7 +567,8 @@ bool emu_finish_media_loading(void)
         reset_mcp_audio();
     }
     else
-        loading_error = loading_request->cdrom.GetFolderError();
+        loading_error = loading_request->media.IsChdParentMissing() ? "Parent CHD not found in the same folder" :
+            loading_request->cdrom.GetFolderError();
 
     SafeDelete(loading_request);
     loading_state.store(Loading_State_None);

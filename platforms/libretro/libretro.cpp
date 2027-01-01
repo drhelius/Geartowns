@@ -3248,6 +3248,8 @@ static bool disk_insert(unsigned index, int drive)
         }
         else if (cdrom->GetFolderError()[0] != 0)
             show_message(cdrom->GetFolderError(), 3, RETRO_LOG_ERROR);
+        else if (core->GetMedia()->IsChdParentMissing())
+            show_message("Parent CHD not found in the same folder", 3, RETRO_LOG_ERROR);
 
         return loaded;
     }

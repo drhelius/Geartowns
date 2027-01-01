@@ -37,6 +37,11 @@ INLINE const char* Media::GetPhysicalCdRomDeviceId() const
     return m_media_info.physical_cdrom_device_id;
 }
 
+INLINE bool Media::IsChdParentMissing() const
+{
+    return m_chd_parent_missing;
+}
+
 INLINE void Media::PreloadCdRom(bool enable)
 {
     m_preload_cdrom = enable;

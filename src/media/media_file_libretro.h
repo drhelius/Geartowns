@@ -28,7 +28,7 @@
 class MediaFileLibretro : public MediaFile
 {
 public:
-    MediaFileLibretro();
+    MediaFileLibretro(bool frequent_access = true);
     virtual ~MediaFileLibretro();
 
     static void SetVfsInterface(const retro_vfs_interface* iface, unsigned version);
@@ -68,6 +68,7 @@ private:
     char* m_path;
     s64 m_position;
     bool m_writable;
+    bool m_frequent_access;
     u8 m_skip_buffer[4096];
 };
 

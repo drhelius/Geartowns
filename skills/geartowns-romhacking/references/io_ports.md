@@ -214,6 +214,9 @@ Names below are the ones the debugger uses in the disassembler, the Memory Works
 | 0A06h | SIO_IRQ_CAUSE | RS-232C interrupt cause |
 | 0A08h | SIO_IRQ_CONTROL | RS-232C interrupt control |
 | 0A0Ah | SIO_MODEM_CONTROL | RS-232C modem control |
+| 0A0Ch | SIO_FIFO_MODE | RS-232C FIFO enable, bit 7 (ME and later) |
+| 0A0Dh | SIO_FIFO_PRESENCE | RS-232C FIFOs present, bit 7 clear (ME and later) |
+| 0A0Eh | SIO_FIFO_STATUS | RS-232C FIFO status read, clear write (ME and later) |
 
 ### SCSI
 

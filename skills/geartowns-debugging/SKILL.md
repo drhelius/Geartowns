@@ -72,7 +72,7 @@ FM Towns hardware documentation is available in the [references/](references/) d
 | Intel 80386 CPU | [references/i386_cpu.md](references/i386_cpu.md) | Registers, real/protected/VM86 modes, segmentation, paging, exceptions, IDT, FM Towns IRQ vectors |
 | Memory Map | [references/memory_map.md](references/memory_map.md) | Physical map, low memory banking, VRAM views, CMOS, debugger memory areas |
 | I/O Ports | [references/io_ports.md](references/io_ports.md) | Every decoded I/O port, IRQ lines, DMA channels, timer counters |
-| System Devices | [references/system.md](references/system.md) | PIC, PIT, DMA, clock, system control, keyboard, game ports |
+| System Devices | [references/system.md](references/system.md) | PIC, PIT, DMA, clock, system control, keyboard, serial port, game ports |
 | Video | [references/video.md](references/video.md) | CRTC, layers, video modes, palettes, FM-R compatible display |
 | Sprites | [references/sprites.md](references/sprites.md) | Sprite engine, Sprite RAM entries, patterns, color tables |
 | Sound | [references/sound.md](references/sound.md) | YM3438 FM, RF5C68 PCM, electronic volumes, sound interrupts |
@@ -187,6 +187,7 @@ Tracing is essential for understanding timing-sensitive code, interrupt handlers
 - `get_rtc_status` — MSM58321 clock: date, time and registers
 - `get_system_status` — machine model, CPU, RAM, reset cause, memory windows (0404h/0480h/0484h), CMOS write protect, serial ID ROM
 - `get_keyboard_status` — keyboard interface: data, status, IRQ enable, queued bytes and held keys
+- `get_serial_status` — RS-232C port: baud rate and format, registers, modem lines, FIFOs and the host serial device
 
 ### Video (CRTC, VRAM, Sprites)
 

@@ -108,6 +108,7 @@ Don't hesitate to report bugs or ask for new features by [opening an issue](http
 - [Virtual keyboard](https://github.com/drhelius/Geartowns/wiki/Keyboard#virtual-keyboard) with gamepad, mouse and touchscreen support, adjustable position and transparency.
 - Video recording to AVI and screenshots.
 - VGM recorder for the YM3438 and RF5C68 sound chips.
+- RS-232C serial port on a [host serial device](https://github.com/drhelius/Geartowns/wiki/Serial-Devices), including USB serial adapters, on Windows, Linux, BSD and macOS.
 - FMT-402 MIDI card with built-in MT-32 and General MIDI synths, or any MIDI port on the computer.
 - Internal database for automatic media detection and hardware selection if `Auto` options are selected.
 - Supported platforms (standalone): Windows, Linux, BSD and macOS.

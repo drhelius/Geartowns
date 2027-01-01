@@ -11,6 +11,7 @@ The FM Towns board surrounds the 80386 with standard parts at FM Towns specific 
 - An MSM58321 real time clock
 - System control registers (reset, power, machine ID, serial ID ROM, memory windows)
 - A keyboard controller
+- An RS-232C serial port
 
 All registers are 8-bit and sparsely decoded. See the io_ports resource for the full map.
 
@@ -242,3 +243,47 @@ keyboard layout, for example 1Dh RETURN, 35h SPACE, 52h CTRL, 53h SHIFT, 5Dh PF1
 Commands: A1h reset, A4h/A5h thumb shift chord monitoring on/off, A9h/AAh/ABh typematic delay 400/500/300 ms,
 ACh/ADh/AEh typematic interval 50/30/20 ms, B0h/B1h diagonal cursor codes on/off, B2h NMI acknowledge. Parameters
 go to 0600h first and the command to 0602h last.
+
+---
+
+## 8. RS-232C Serial Port
+
+One 8251 USART, with its bit clock from timer counter 4 (0052h, 1.2288 MHz) and IRQ 2.
+
+| Port | Read | Write |
+|---|---|---|
+| 0A00h | Received byte | Byte to send |
+| 0A02h | Status | Mode after a reset, then commands |
+| 0A04h | Bit 3 DSR, bit 2 CD, bit 1 CTS, bit 0 CI | |
+| 0A06h | Enabled interrupt causes that are present: bit 2 CI, bit 1 CTS, bit 0 USART | |
+| 0A08h | FFh | Bit 7 external transmit clock, bit 6 external receive clock, bit 5 force DTR, interrupt enables: bit 4 CI, bit 3 CTS, bit 2 SYNDET, bit 1 RXRDY, bit 0 TXRDY |
+| 0A0Ah | FFh: no internal modem card | Ignored |
+| 0A0Ch | Bit 7 FIFO on | Bit 7 FIFO on |
+| 0A0Dh | Bit 7 clear when the FIFOs exist | |
+| 0A0Eh | Bit 7 all sent, bit 6 transmit full, bit 5 transmit empty, bit 3 receive full, bit 2 receive empty | Bit 4 clears transmit, bit 1 clears receive |
+
+- **Setup:** 00h, 00h, 00h and 40h to 0A02h reset the USART from any state. Then the mode, such as 4Eh (8N1, x16), and the
+  command, such as 37h (transmit, receive, DTR, RTS and error reset).
+- **Baud rate:** 1,228,800 / (counter 4 x 16) in x16 mode: 8 gives 9600, 64 gives 1200. Program counter 4 as a square wave
+  with 76h to 0056h.
+- **Status:** bit 0 TXRDY, bit 1 RXRDY, bit 2 TXEMPTY, bit 3 parity, bit 4 overrun, bit 5 framing, bit 6 break, bit 7 DSR.
+  TXRDY here only means there is space for a byte.
+- **Interrupt:** IRQ 2 stays active while an enabled cause is present. The TXRDY interrupt also needs the transmitter on
+  and CTS.
+- **FIFOs:** on the ME, MA, MX, MF/Fresh, EA, Fresh E, HC and Fresh FS. The ports 0A0Ch-0A0Eh don't exist on other models.
+- **Nothing attached:** bytes leave at the line rate and vanish. DSR and CTS read 1, CD and CI read 0.
+- **Not emulated:** synchronous transfers and SYNDET, external clocks, the internal modem card, and parity errors, framing
+  errors and breaks in what arrives. Overrun is emulated.
+
+### Host serial devices
+
+The port can use a serial port or USB serial adapter of the host, chosen in the **Serial Port** menu or with `--serial`.
+
+- **Format:** the device is asked for the speed and format the program sets. `format_refused` reports a rejected setting or
+  a detected mismatch.
+- **Lines:** DTR, RTS and break are forwarded where the device supports them. CTS, DSR, CI and CD come from it. With
+  **Handshake Lines** on **Always Ready**, or when the host can't read them, CTS, DSR and CD are set and CI is clear.
+- **Latency:** data and lines are exchanged once per frame, so a reply can take about one frame more than on a real machine.
+- **Speed:** fast forward waits while data moves.
+- **States:** the device isn't part of a save state. Loading one or rewinding drops the data on its way and can't undo what
+  was sent.

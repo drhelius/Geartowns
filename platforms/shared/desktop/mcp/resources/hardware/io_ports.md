@@ -220,6 +220,9 @@ Names below are the ones the debugger uses in the disassembler, the Memory Works
 | 0A06h | SIO_IRQ_CAUSE | RS-232C interrupt cause |
 | 0A08h | SIO_IRQ_CONTROL | RS-232C interrupt control |
 | 0A0Ah | SIO_MODEM_CONTROL | RS-232C modem control |
+| 0A0Ch | SIO_FIFO_MODE | RS-232C FIFO enable, bit 7 (ME and later) |
+| 0A0Dh | SIO_FIFO_PRESENCE | RS-232C FIFOs present, bit 7 clear (ME and later) |
+| 0A0Eh | SIO_FIFO_STATUS | RS-232C FIFO status read, clear write (ME and later) |
 
 ### SCSI
 
@@ -341,4 +344,4 @@ Loading counter 1 clears its latch. Counters 3 and 5 have no assigned clock, and
   `get_rtc_status`, DMA 00A0h-00AFh `get_dma_status`, floppy 0200h-020Eh `get_fdc_status`, CRTC 0440h-0443h
   `get_crtc_status`, 0448h-044Ch `get_video_output_status`, 0450h/0452h `list_sprites`, CD-ROM 04C0h-04CDh
   `get_cdrom_status`, pads 04D0h-04D6h `get_input_state`, sound 04D5h-04F8h `get_sound_status`, 0600h-0604h
-  `get_keyboard_status`, SCSI 0C30h-0C34h `get_scsi_status`, and the system ports `get_system_status`.
+  `get_keyboard_status`, RS-232C 0A00h-0A0Eh `get_serial_status`, SCSI 0C30h-0C34h `get_scsi_status`, and the system ports `get_system_status`.

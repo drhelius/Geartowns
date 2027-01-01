@@ -88,9 +88,11 @@ Headless mode keeps the emulated screen and audio available to MCP without openi
 
 Media and machine can be set at launch too, for example `--cd game.cue --fd1 disk.d77 --model hg --load-state 1`. The machine options apply to that run only; run `geartowns --help` for the full list.
 
+A serial device of the host saved in the **Serial Port** menu doesn't connect by itself in headless mode or while the MCP server is running. Use `--serial DEVICE` to connect one at launch. Real serial traffic holds fast forward at normal speed.
+
 ### Pause When Inactive
 
-While the MCP server is running, the emulator keeps running when its window loses focus, even with **Pause When Inactive** enabled in the **Emulator** menu. The setting keeps its value and applies again once the server stops. Tools that wait for frames to run (`debug_step_frame`, `mouse_move`, `mouse_click`, `keyboard_type`, `controller_macro`) end with an error if emulation is paused from the GUI while they wait. Losing focus releases the keys the host keyboard holds, but the keys an MCP tool pressed stay held until a tool releases them or the server stops.
+While the MCP server is running, the emulator keeps running when its window loses focus, even with **Pause When Inactive** enabled in the **Emulator** menu. The setting keeps its value and applies again once the server stops, unless a host serial device is connected. Tools that wait for frames to run (`debug_step_frame`, `mouse_move`, `mouse_click`, `keyboard_type`, `controller_macro`) end with an error if emulation is paused from the GUI while they wait. Losing focus releases the keys the host keyboard holds, but the keys an MCP tool pressed stay held until a tool releases them or the server stops.
 
 ### Start Paused
 
@@ -528,6 +530,10 @@ scsi.phases
 scsi.status
 scsi.data
 scsi.errors
+serial.writes
+serial.data
+serial.control
+serial.reads
 keyboard.keys
 keyboard.reads
 keyboard.commands
@@ -576,6 +582,7 @@ Storage changes while tracing is active cleanly stop and restart the logger. Rep
 - `get_rtc_status` - Get the MSM58321 clock: date (two-digit year), time, weekday, 12/24 hour, leap phase, the 0070/0080 interface and its 16 registers
 - `get_system_status` - Get the machine (model, CPU, clock, RAM, floppy drives), reset cause and power-off request, memory windows (0404/0480/0484), NMI vector write protect, expansion NMI mask, RAM wait, the later-model registers this model has (RAM size, NMI mask, LSPEED, memory wait, speed control, CPU misc 3, maximum clock, CRT power and readback, memory card bank, the HR's cache controls) and the serial ID ROM
 - `get_keyboard_status` - Get the keyboard interface: data, status, IRQ enable, KBINT, last command, queued bytes (`make`, `break` or `typematic` events with CTRL and SHIFT, and key names), and held keys. The queue holds 32 bytes; when nothing reads 0600h it fills, with the repeats of a held key too, and new presses are lost
+- `get_serial_status` - Get the RS-232C port (0A00h, IRQ 2): what is attached, baud rate and frame, the clock in use, mode, command, status, interrupt control and causes with their bits decoded, modem lines, IRQ line, and the FIFOs of the models that have them. `host_device` is null when no host serial device is chosen, otherwise its path and state and, while connecting or connected, bytes sent, received and dropped, input bytes and output entries waiting, the host's control lines, break, `format_refused` and the format `applied`, when known
 
 ### Video Hardware
 - `get_crtc_status` - Get the CRTC: dot clock, line and frame timing (rates are null while the CRTC is stopped), interlace, sync widths, beam line, dot, field and H/V state, the VSYNC IRQ, and per layer format, H/V windows, VRAM start (with the FA register), stride, HAJ, field offset, zoom and visible size

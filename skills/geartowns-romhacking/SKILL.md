@@ -70,7 +70,7 @@ FM Towns hardware documentation is available in the [references/](references/) d
 | Memory Map | [references/memory_map.md](references/memory_map.md) | Physical map, VRAM views, Sprite RAM, CMOS, debugger memory areas |
 | Intel 80386 CPU | [references/i386_cpu.md](references/i386_cpu.md) | Registers, modes, segmentation, paging, address forms |
 | I/O Ports | [references/io_ports.md](references/io_ports.md) | I/O port map, kanji ROM ports, device registers |
-| System Devices | [references/system.md](references/system.md) | PIC, PIT, DMA, clock, system control, keyboard, game ports |
+| System Devices | [references/system.md](references/system.md) | PIC, PIT, DMA, clock, system control, keyboard, serial port, game ports |
 | Video | [references/video.md](references/video.md) | CRTC, layers, video modes, palettes, pixel formats |
 | Sprites | [references/sprites.md](references/sprites.md) | Sprite engine, entry format, patterns, color tables |
 | Sound | [references/sound.md](references/sound.md) | YM3438 FM, RF5C68 PCM, wave RAM |

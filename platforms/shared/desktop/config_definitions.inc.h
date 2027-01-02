@@ -217,6 +217,7 @@ static inline void process(config_Operation operation)
     CONFIG_BOOL("Emulator", "FFWDLoadsNotification", config_emulator.ffwd_loads_notification, true);
     CONFIG_INT_RANGE("Emulator", "RunAhead", config_emulator.runahead, 0, 0, 3);
     CONFIG_INT_RANGE("Emulator", "SaveSlot", config_emulator.save_slot, 0, 0, 4);
+    CONFIG_BOOL("Emulator", "RotateSaveSlot", config_emulator.rotate_save_slot, false);
     CONFIG_BOOL("Emulator", "StartPaused", config_emulator.start_paused, false);
     CONFIG_BOOL("Emulator", "PowerOnAtStartup", config_emulator.power_on_startup, true);
     CONFIG_INT_RANGE("Emulator", "DefaultBootDevice", config_emulator.default_boot_device, GT_BOOT_DEVICE_AUTO,

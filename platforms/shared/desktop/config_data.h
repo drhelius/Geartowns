@@ -84,6 +84,7 @@ struct config_Emulator
     int theme;
     bool paused;
     int save_slot;
+    bool rotate_save_slot;
     bool start_paused;
     bool power_on_startup;
     int default_boot_device;
